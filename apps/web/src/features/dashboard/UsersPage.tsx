@@ -1,6 +1,7 @@
-import { Plus, Users } from "lucide-react";
+import { Plus, Shield, Users } from "lucide-react";
 import * as React from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
+import Select from "react-select";
 
 import {
   NFDataTable,
@@ -26,6 +27,8 @@ import type { Role, TenantUser } from "@/types";
 import { formatDate, formatPhone } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
 
+import RolesDialog, { readCustomRoles, type CustomRole } from "./RolesDialog";
+
 interface CreateForm {
   email: string;
   full_name: string;
@@ -40,6 +43,8 @@ export default function UsersPage() {
 
   const [data, setData] = React.useState<Page<TenantUser> | null>(null);
   const [roles, setRoles] = React.useState<Role[]>([]);
+  const [customRoles, setCustomRoles] = React.useState<CustomRole[]>(() => readCustomRoles());
+  const [rolesOpen, setRolesOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [page, setPage] = React.useState(1);
   const [q, setQ] = React.useState("");
@@ -83,6 +88,7 @@ export default function UsersPage() {
   const {
     register,
     handleSubmit,
+    control,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<CreateForm>({ defaultValues: { role_code: "FLAT_OWNER" } });
@@ -166,9 +172,14 @@ export default function UsersPage() {
         description="Everyone who can sign in to this society, and what they are allowed to do."
         actions={
           canCreate ? (
-            <NFButton onClick={() => setCreateOpen(true)}>
-              <Plus /> Add member
-            </NFButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <NFButton variant="secondary" onClick={() => setRolesOpen(true)}>
+                <Shield className="size-4" /> Manage roles
+              </NFButton>
+              <NFButton onClick={() => setCreateOpen(true)}>
+                <Plus /> Add member
+              </NFButton>
+            </div>
           ) : undefined
         }
       />
@@ -191,6 +202,13 @@ export default function UsersPage() {
                 {r.name}
               </option>
             ))}
+            {customRoles
+              .filter((cr) => !roles.some((r) => r.code === cr.code))
+              .map((cr) => (
+                <option key={cr.code} value={cr.code}>
+                  {cr.name}
+                </option>
+              ))}
           </NFSelect>
         </div>
 
@@ -299,16 +317,72 @@ export default function UsersPage() {
           </NFField>
 
           <NFField label="Role" htmlFor="role_code" required>
-            <NFSelect id="role_code" {...register("role_code", { required: true })}>
-              {roles.map((r) => (
-                <option key={r.code} value={r.code}>
-                  {r.name}
-                </option>
-              ))}
-            </NFSelect>
+            <Controller
+              name="role_code"
+              control={control}
+              rules={{ required: true }}
+              render={({ field }) => {
+                const options = [
+                  ...roles.map((r) => ({ value: r.code, label: r.name })),
+                  ...customRoles
+                    .filter((cr) => !roles.some((r) => r.code === cr.code))
+                    .map((cr) => ({ value: cr.code, label: cr.name })),
+                ];
+                const selected = options.find((o) => o.value === field.value) ?? null;
+                return (
+                  <Select
+                    inputId="role_code"
+                    isSearchable
+                    placeholder="Select or search a role…"
+                    options={options}
+                    value={selected}
+                    onChange={(opt) => field.onChange(opt?.value ?? "")}
+                    menuPortalTarget={typeof document !== "undefined" ? document.body : null}
+                    styles={{
+                      menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+                      control: (base, state) => ({
+                        ...base,
+                        minHeight: "40px",
+                        borderRadius: "var(--nf-radius-sm)",
+                        borderColor: state.isFocused ? "var(--nf-primary)" : "var(--nf-border)",
+                        boxShadow: state.isFocused ? "0 0 0 1px var(--nf-primary)" : "none",
+                        backgroundColor: "var(--nf-surface)",
+                        fontSize: "0.875rem",
+                        "&:hover": { borderColor: "var(--nf-border-strong)" },
+                      }),
+                      option: (base, state) => ({
+                        ...base,
+                        fontSize: "0.875rem",
+                        backgroundColor: state.isSelected
+                          ? "var(--nf-primary)"
+                          : state.isFocused
+                            ? "var(--nf-primary-subtle)"
+                            : "var(--nf-surface)",
+                        color: state.isSelected ? "var(--nf-primary-foreground)" : "var(--nf-text)",
+                      }),
+                      menu: (base) => ({
+                        ...base,
+                        borderRadius: "var(--nf-radius-sm)",
+                        border: "1px solid var(--nf-border)",
+                        backgroundColor: "var(--nf-surface)",
+                        boxShadow: "var(--nf-shadow-md)",
+                      }),
+                      singleValue: (base) => ({ ...base, color: "var(--nf-text)" }),
+                      input: (base) => ({ ...base, color: "var(--nf-text)" }),
+                      placeholder: (base) => ({ ...base, color: "var(--nf-text-muted)" }),
+                    }}
+                  />
+                );
+              }}
+            />
           </NFField>
         </form>
       </NFDialog>
+      <RolesDialog
+        open={rolesOpen}
+        onClose={() => setRolesOpen(false)}
+        onChanged={setCustomRoles}
+      />
     </>
   );
 }
