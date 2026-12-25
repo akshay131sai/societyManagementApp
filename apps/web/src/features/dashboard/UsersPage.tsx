@@ -91,7 +91,7 @@ export default function UsersPage() {
     control,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<CreateForm>({ defaultValues: { role_code: "FLAT_OWNER" } });
+  } = useForm<CreateForm>({ defaultValues: { role_code: "" } });
 
   const onCreate = handleSubmit(async (values) => {
     setFormError(null);
@@ -322,18 +322,20 @@ export default function UsersPage() {
               control={control}
               rules={{ required: true }}
               render={({ field }) => {
-                const options = [
-                  ...roles.map((r) => ({ value: r.code, label: r.name })),
-                  ...customRoles
-                    .filter((cr) => !roles.some((r) => r.code === cr.code))
-                    .map((cr) => ({ value: cr.code, label: cr.name })),
-                ];
+                const options = customRoles.map((cr) => ({
+                  value: cr.code,
+                  label: cr.name,
+                }));
                 const selected = options.find((o) => o.value === field.value) ?? null;
                 return (
                   <Select
                     inputId="role_code"
                     isSearchable
-                    placeholder="Select or search a role…"
+                    placeholder={
+                      options.length === 0
+                        ? "No saved roles yet — add one in Manage roles"
+                        : "Select or search a saved role…"
+                    }
                     options={options}
                     value={selected}
                     onChange={(opt) => field.onChange(opt?.value ?? "")}
