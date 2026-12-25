@@ -1,0 +1,62 @@
+name: Build and Deploy to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Build UI
+        run: npm run build
+        env:
+          VITE_AUTH_PROVIDER: ${{ vars.VITE_AUTH_PROVIDER || 'dev' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://peninsula-carrying-goals-protected.trycloudflare.com/api/v1' }}
+
+      - name: Prepare SPA routing for GitHub Pages
+        run: |
+          # Prevent Jekyll processing of special characters / underscore files
+          touch dist/.nojekyll
+          # GitHub Pages SPA fallback: duplicate index.html to 404.html for client-side routing
+          cp dist/index.html dist/404.html
+
+      - name: Deploy build files to nextdoorinfo.github.io
+        env:
+          DEST_REPO: nishagraghu/nextdoorinfo.github.io
+          DEST_BRANCH: main
+          TOKEN: ${{ secrets.GH_PAT || secrets.DEPLOY_TOKEN || secrets.PAT || secrets.PERSONAL_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Personal Access Token (GH_PAT, DEPLOY_TOKEN, or PAT) not found in repository secrets."
+            echo "::notice::Please create a GitHub PAT with 'repo' scope and add it as a secret named GH_PAT in repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          cd dist
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy build from societyManagementApp_web_ui ($GITHUB_SHA)"
+          git branch -M $DEST_BRANCH
+          git push -f https://x-access-token:${TOKEN}@github.com/${DEST_REPO}.git $DEST_BRANCH
+

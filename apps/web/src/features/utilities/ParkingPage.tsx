@@ -7,7 +7,7 @@
  * narrows the list, and the page simply offers no allotment controls.
  */
 
-import { CircleParking, Plus, SquareParking } from "lucide-react";
+import { CircleParking, Download, Plus, SquareParking, Upload } from "lucide-react";
 import * as React from "react";
 
 import { NFDataTable, NFDialog, NFPagination, NFSearch, NFStatCard, type Column } from "@/components/nestflow/data";
@@ -27,6 +27,8 @@ import { useAppSelector } from "@/store";
 import type { Flat, ParkingSlot, ParkingSummary, SlotType } from "@/types";
 import { formatCurrency } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
+
+import ParkingImportDialog from "./ParkingImportDialog";
 
 const SLOT_TYPES: { value: SlotType; label: string }[] = [
   { value: "FOUR_WHEELER", label: "Four wheeler" },
@@ -50,8 +52,54 @@ export default function ParkingPage() {
   const [flats, setFlats] = React.useState<Flat[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const [allotting, setAllotting] = React.useState<ParkingSlot | null>(null);
   const [reload, setReload] = React.useState(0);
+
+  async function handleExportSlots() {
+    setExporting(true);
+    try {
+      const items: ParkingSlot[] = [];
+      let p = 1;
+      while (true) {
+        const res = await api.get<Page<ParkingSlot>>("/parking/slots", {
+          page: p,
+          limit: 100,
+          q: q || undefined,
+          unallotted_only: unallottedOnly || undefined,
+        });
+        items.push(...res.items);
+        if (p >= res.pages || res.items.length === 0) break;
+        p += 1;
+      }
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = "slot_number,slot_type,level,is_covered,monthly_charge,flat_number";
+      const rows = items.map((s) =>
+        [
+          esc(s.slot_number),
+          esc(s.slot_type),
+          esc(s.level ?? ""),
+          esc(s.is_covered),
+          esc(s.monthly_charge),
+          esc(s.flat_number ?? ""),
+        ].join(","),
+      );
+      const blob = new Blob([[header, ...rows].join("\n")], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "parking-slots-export.csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -144,9 +192,21 @@ export default function ParkingPage() {
         }
         actions={
           canManage ? (
-            <NFButton onClick={() => setCreateOpen(true)}>
-              <Plus /> Add slot
-            </NFButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <NFButton variant="secondary" onClick={() => setImportOpen(true)}>
+                <Upload className="size-4" /> Import Excel
+              </NFButton>
+              <NFButton
+                variant="secondary"
+                onClick={() => void handleExportSlots()}
+                disabled={exporting}
+              >
+                <Download className="size-4" /> Export
+              </NFButton>
+              <NFButton onClick={() => setCreateOpen(true)}>
+                <Plus /> Add slot
+              </NFButton>
+            </div>
           ) : undefined
         }
       />
@@ -250,6 +310,11 @@ export default function ParkingPage() {
               setCreateOpen(false);
               setReload((n) => n + 1);
             }}
+          />
+          <ParkingImportDialog
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            onSaved={() => setReload((n) => n + 1)}
           />
           <AllotDialog
             slot={allotting}

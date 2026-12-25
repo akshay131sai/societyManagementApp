@@ -1,4 +1,4 @@
-import { DoorOpen, Pencil, Plus, Sparkles, Trash2, Users } from "lucide-react";
+import { DoorOpen, Download, Pencil, Plus, Sparkles, Trash2, Upload, Users } from "lucide-react";
 import * as React from "react";
 import { useForm } from "react-hook-form";
 
@@ -34,11 +34,35 @@ import type {
 import { formatNumber } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
 
+import FlatImportDialog from "./FlatImportDialog";
+
 const OCCUPANCY_LABELS: Record<string, string> = {
   OWNER_OCCUPIED: "Owner occupied",
   RENTED: "Rented",
   VACANT: "Vacant",
 };
+
+const FLAT_TYPES_STORAGE_KEY = "nf.flat.types";
+const DEFAULT_FLAT_TYPES = ["1RK", "1BHK", "2BHK", "3BHK", "4BHK", "Penthouse", "Studio", "Shop"];
+
+function readFlatTypes(): string[] {
+  try {
+    const raw = localStorage.getItem(FLAT_TYPES_STORAGE_KEY);
+    if (!raw) return DEFAULT_FLAT_TYPES;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_FLAT_TYPES;
+  } catch {
+    return DEFAULT_FLAT_TYPES;
+  }
+}
+
+function saveFlatTypes(types: string[]) {
+  try {
+    localStorage.setItem(FLAT_TYPES_STORAGE_KEY, JSON.stringify(types));
+  } catch {
+    /* ignore */
+  }
+}
 
 export default function FlatsPage() {
   const principal = useAppSelector((s) => s.auth.principal);
@@ -60,9 +84,44 @@ export default function FlatsPage() {
 
   const [editing, setEditing] = React.useState<Flat | null | "new">(null);
   const [bulkOpen, setBulkOpen] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState<Flat | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+
+  // Flat types master state
+  const [flatTypes, setFlatTypes] = React.useState<string[]>(() => readFlatTypes());
+  const [typesOpen, setTypesOpen] = React.useState(false);
+  const [newFlatType, setNewFlatType] = React.useState("");
+
+  function addFlatType(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = newFlatType.trim();
+    if (!cleaned) return;
+    if (flatTypes.some((t) => t.toLowerCase() === cleaned.toLowerCase())) {
+      setNewFlatType("");
+      return;
+    }
+    const next = [...flatTypes, cleaned];
+    setFlatTypes(next);
+    saveFlatTypes(next);
+    setNewFlatType("");
+  }
+
+  function removeFlatType(type: string) {
+    const next = flatTypes.filter((t) => t !== type);
+    setFlatTypes(next);
+    saveFlatTypes(next);
+  }
+
+  // Bulk selection state
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [bulkEditOpen, setBulkEditOpen] = React.useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = React.useState(false);
+  const [bulkType, setBulkType] = React.useState("");
+  const [bulkArea, setBulkArea] = React.useState("");
+  const [bulkOccupancy, setBulkOccupancy] = React.useState("");
 
   const [debouncedQ, setDebouncedQ] = React.useState("");
   React.useEffect(() => {
@@ -108,9 +167,11 @@ export default function FlatsPage() {
     if (!deleting) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await api.delete(`/flats/${deleting.id}`);
       setDeleting(null);
+      setSelectedIds((prev) => prev.filter((id) => id !== deleting.id));
       refresh();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "This flat could not be deleted.");
@@ -120,7 +181,170 @@ export default function FlatsPage() {
     }
   }
 
+  const pageItems = data?.items ?? [];
+  const allPageSelected =
+    pageItems.length > 0 && pageItems.every((f) => selectedIds.includes(f.id));
+
+  function toggleAllPage() {
+    if (allPageSelected) {
+      const pageIds = new Set(pageItems.map((f) => f.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageIds.has(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageItems.map((f) => f.id)])));
+    }
+  }
+
+  function toggleOne(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  async function handleExportFlats() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const items: Flat[] = [];
+      let p = 1;
+      while (true) {
+        const result = await api.get<Page<Flat>>("/flats", {
+          page: p,
+          limit: 100,
+          q: debouncedQ,
+          building_id: buildingId,
+          occupancy_status: occupancy,
+        });
+        items.push(...result.items);
+        if (p >= result.pages || result.items.length === 0) break;
+        p += 1;
+      }
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = [
+        "flat_number",
+        "building_name",
+        "floor_name",
+        "flat_type",
+        "area_sqft",
+        "carpet_area_sqft",
+        "occupancy_status",
+        "resident_count",
+      ].join(",");
+      const rows = items.map((f) =>
+        [
+          esc(f.flat_number),
+          esc(f.building_name),
+          esc(f.floor_name),
+          esc(f.flat_type ?? ""),
+          esc(f.area_sqft),
+          esc(f.carpet_area_sqft ?? ""),
+          esc(f.occupancy_status),
+          esc(f.resident_count),
+        ].join(","),
+      );
+      const blob = new Blob([[header, ...rows].join("\n")], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "flats-export.csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setNotice(`Exported ${items.length} flat(s) to flats-export.csv.`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not export flat details.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runBulkDelete() {
+    if (selectedIds.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    let okCount = 0;
+    let failCount = 0;
+    for (const id of selectedIds) {
+      try {
+        await api.delete(`/flats/${id}`);
+        okCount += 1;
+      } catch {
+        failCount += 1;
+      }
+    }
+    setBulkDeleteOpen(false);
+    setSelectedIds([]);
+    setBusy(false);
+    if (okCount > 0) setNotice(`Deleted ${okCount} flat(s).`);
+    if (failCount > 0) {
+      setError(`${failCount} flat(s) could not be deleted (they may have active residents or bills).`);
+    }
+    refresh();
+  }
+
+  async function runBulkEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (selectedIds.length === 0) return;
+    const payload: Record<string, unknown> = {};
+    if (bulkType.trim()) payload.flat_type = bulkType.trim();
+    if (bulkArea.trim()) payload.area_sqft = Number(bulkArea);
+    if (bulkOccupancy) payload.occupancy_status = bulkOccupancy;
+
+    if (Object.keys(payload).length === 0) {
+      setError("Change at least one field to apply bulk edit.");
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const results = await Promise.allSettled(
+      selectedIds.map((id) => api.patch(`/flats/${id}`, payload)),
+    );
+    const okCount = results.filter((r) => r.status === "fulfilled").length;
+    const failCount = results.length - okCount;
+    setBulkEditOpen(false);
+    setBulkType("");
+    setBulkArea("");
+    setBulkOccupancy("");
+    setSelectedIds([]);
+    setBusy(false);
+    if (okCount > 0) setNotice(`Updated ${okCount} flat(s).`);
+    if (failCount > 0) setError(`${failCount} flat(s) could not be updated.`);
+    refresh();
+  }
+
   const columns: Column<Flat>[] = [
+    ...(canManage
+      ? [
+          {
+            key: "select",
+            header: (
+              <input
+                type="checkbox"
+                aria-label="Select all flats on this page"
+                checked={allPageSelected}
+                onChange={toggleAllPage}
+                className="size-4 cursor-pointer accent-[var(--nf-primary)]"
+              />
+            ),
+            headerClassName: "w-10",
+            render: (f: Flat) => (
+              <input
+                type="checkbox"
+                aria-label={`Select flat ${f.flat_number}`}
+                checked={selectedIds.includes(f.id)}
+                onChange={() => toggleOne(f.id)}
+                className="size-4 cursor-pointer accent-[var(--nf-primary)]"
+              />
+            ),
+          },
+        ]
+      : []),
     {
       key: "number",
       header: "Flat",
@@ -224,9 +448,15 @@ export default function FlatsPage() {
         }
         actions={
           canManage && !noStructure ? (
-            <div className="flex items-center gap-2">
-              <NFButton variant="secondary" onClick={() => setBulkOpen(true)}>
-                <Sparkles /> Generate
+            <div className="flex flex-wrap items-center gap-2">
+              <NFButton variant="secondary" onClick={() => setTypesOpen(true)}>
+                Flat types
+              </NFButton>
+              <NFButton variant="secondary" onClick={() => setImportOpen(true)}>
+                <Upload className="size-4" /> Import
+              </NFButton>
+              <NFButton variant="secondary" onClick={() => void handleExportFlats()} disabled={busy}>
+                <Download className="size-4" /> Export
               </NFButton>
               <NFButton onClick={() => setEditing("new")}>
                 <Plus /> Add flat
@@ -235,6 +465,15 @@ export default function FlatsPage() {
           ) : undefined
         }
       />
+
+      {notice && (
+        <div
+          role="status"
+          className="mb-5 rounded-[var(--nf-radius)] border border-[var(--nf-success)]/30 bg-[var(--nf-success-subtle)] p-3.5 text-sm text-[var(--nf-success)]"
+        >
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div
@@ -306,6 +545,35 @@ export default function FlatsPage() {
               </option>
             ))}
           </NFSelect>
+
+          {canManage && selectedIds.length > 0 && (
+            <div className="ml-auto flex flex-wrap items-center gap-2 rounded-full bg-[var(--nf-primary-subtle)] px-3 py-1.5">
+              <span className="text-xs font-medium text-[var(--nf-primary)]">
+                {selectedIds.length} selected
+              </span>
+              <NFButton
+                variant="secondary"
+                size="sm"
+                onClick={() => setBulkEditOpen(true)}
+              >
+                <Pencil className="size-3.5" /> Bulk edit
+              </NFButton>
+              <NFButton
+                variant="danger"
+                size="sm"
+                onClick={() => setBulkDeleteOpen(true)}
+              >
+                <Trash2 className="size-3.5" /> Bulk delete
+              </NFButton>
+              <NFButton
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedIds([])}
+              >
+                Clear
+              </NFButton>
+            </div>
+          )}
         </div>
 
         <NFDataTable
@@ -333,8 +601,8 @@ export default function FlatsPage() {
               }
               action={
                 canManage && !noStructure && !q && !buildingId && !occupancy ? (
-                  <NFButton onClick={() => setBulkOpen(true)}>
-                    <Sparkles /> Generate flats
+                  <NFButton onClick={() => setEditing("new")}>
+                    <Plus /> Add flat
                   </NFButton>
                 ) : undefined
               }
@@ -356,6 +624,7 @@ export default function FlatsPage() {
       <FlatDialog
         open={editing !== null}
         flat={editing === "new" ? undefined : (editing ?? undefined)}
+        flatTypes={flatTypes}
         onClose={() => setEditing(null)}
         onSaved={refresh}
       />
@@ -363,6 +632,12 @@ export default function FlatsPage() {
         open={bulkOpen}
         buildings={buildings}
         onClose={() => setBulkOpen(false)}
+        onSaved={refresh}
+      />
+      <FlatImportDialog
+        open={importOpen}
+        buildings={buildings}
+        onClose={() => setImportOpen(false)}
         onSaved={refresh}
       />
       <NFConfirmDialog
@@ -375,6 +650,114 @@ export default function FlatsPage() {
         loading={busy}
         onConfirm={runDelete}
       />
+
+      <NFDialog
+        open={bulkEditOpen}
+        onOpenChange={(o) => !o && setBulkEditOpen(false)}
+        title={`Bulk edit ${selectedIds.length} flat(s)`}
+        description="Only the fields you fill in will be updated across the selected flats."
+      >
+        <form onSubmit={runBulkEdit} className="space-y-4">
+          <NFField label="Flat type" hint="Leave blank to keep existing type.">
+            <NFSelect
+              value={bulkOccupancy === "__none" ? "" : bulkType}
+              onChange={(e) => setBulkType(e.target.value)}
+            >
+              <option value="">Keep existing</option>
+              {flatTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </NFSelect>
+          </NFField>
+          <NFField label="Area (sqft)" hint="Leave blank to keep existing area.">
+            <NFInput
+              type="number"
+              min={1}
+              step="0.01"
+              placeholder="e.g. 1200"
+              value={bulkArea}
+              onChange={(e) => setBulkArea(e.target.value)}
+            />
+          </NFField>
+          <NFField label="Occupancy status">
+            <NFSelect
+              value={bulkOccupancy}
+              onChange={(e) => setBulkOccupancy(e.target.value)}
+            >
+              <option value="">Keep existing</option>
+              {Object.entries(OCCUPANCY_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </NFSelect>
+          </NFField>
+          <div className="flex justify-end gap-2 pt-2">
+            <NFButton type="button" variant="ghost" onClick={() => setBulkEditOpen(false)}>
+              Cancel
+            </NFButton>
+            <NFButton type="submit" loading={busy}>
+              Apply to {selectedIds.length} flat(s)
+            </NFButton>
+          </div>
+        </form>
+      </NFDialog>
+
+      <NFConfirmDialog
+        open={bulkDeleteOpen}
+        onOpenChange={(o) => !o && setBulkDeleteOpen(false)}
+        title={`Delete ${selectedIds.length} selected flat(s)?`}
+        description="This cannot be undone. Flats with active residents or bills cannot be deleted."
+        confirmLabel={`Delete ${selectedIds.length} flat(s)`}
+        destructive
+        loading={busy}
+        onConfirm={runBulkDelete}
+      />
+
+      <NFDialog
+        open={typesOpen}
+        onOpenChange={(o) => !o && setTypesOpen(false)}
+        title="Flat types master"
+        description="Manage the options available in the Flat Type dropdown when adding or editing flats."
+      >
+        <form onSubmit={addFlatType} className="mb-4 flex gap-2">
+          <NFInput
+            placeholder="e.g. 2.5BHK, Duplex"
+            value={newFlatType}
+            onChange={(e) => setNewFlatType(e.target.value)}
+            maxLength={20}
+            className="flex-1"
+          />
+          <NFButton type="submit">
+            <Plus className="size-4" /> Add
+          </NFButton>
+        </form>
+        <div className="flex flex-wrap gap-2">
+          {flatTypes.map((t) => (
+            <span
+              key={t}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--nf-border)] bg-[var(--nf-sidebar)] px-3 py-1 text-xs font-medium text-[var(--nf-text)]"
+            >
+              {t}
+              <button
+                type="button"
+                onClick={() => removeFlatType(t)}
+                aria-label={`Remove ${t}`}
+                className="text-[var(--nf-text-muted)] transition-colors hover:text-[var(--nf-danger)]"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="mt-5 flex justify-end">
+          <NFButton variant="secondary" onClick={() => setTypesOpen(false)}>
+            Done
+          </NFButton>
+        </div>
+      </NFDialog>
     </>
   );
 }
@@ -386,11 +769,13 @@ export default function FlatsPage() {
 function FlatDialog({
   open,
   flat,
+  flatTypes,
   onClose,
   onSaved,
 }: {
   open: boolean;
   flat?: Flat;
+  flatTypes: string[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -507,8 +892,18 @@ function FlatDialog({
           />
         </NFField>
 
-        <NFField label="Type" htmlFor="fl-type" hint="e.g. 2BHK">
-          <NFInput id="fl-type" placeholder="2BHK" maxLength={20} {...register("flat_type")} />
+        <NFField label="Type" htmlFor="fl-type" hint="Managed in Flat types">
+          <NFSelect id="fl-type" {...register("flat_type")}>
+            <option value="">Select type</option>
+            {flat?.flat_type && !flatTypes.includes(flat.flat_type) && (
+              <option value={flat.flat_type}>{flat.flat_type}</option>
+            )}
+            {flatTypes.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </NFSelect>
         </NFField>
 
         <NFField

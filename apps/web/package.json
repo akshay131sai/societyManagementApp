@@ -32,14 +32,17 @@
     "clsx": "^2.1.1",
     "firebase": "^12.18.0",
     "lucide-react": "^1.33.0",
+    "motion": "^15.0.3",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-hook-form": "^7.86.0",
     "react-redux": "^9.3.0",
     "react-router-dom": "^7.18.2",
+    "react-select": "^5.10.2",
     "recharts": "^3.10.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",
+    "yup": "^1.7.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {

@@ -5,6 +5,7 @@
  * arrives, and keeps the theme in sync when the OS light/dark setting flips.
  */
 
+import { MotionConfig } from "motion/react";
 import * as React from "react";
 import { BrowserRouter } from "react-router-dom";
 
@@ -79,9 +80,11 @@ export default function App() {
   }, [dispatch]);
 
   return (
-    <BrowserRouter>
-      <ThemeBridge />
-      <AppRoutes />
-    </BrowserRouter>
+    <MotionConfig reducedMotion="user">
+      <BrowserRouter>
+        <ThemeBridge />
+        <AppRoutes />
+      </BrowserRouter>
+    </MotionConfig>
   );
 }

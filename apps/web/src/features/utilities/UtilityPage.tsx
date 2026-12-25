@@ -10,7 +10,7 @@
  * controls when the reader cannot record.
  */
 
-import { CalendarDays, Droplets, Gauge, Plus, TrendingDown, TrendingUp, Zap } from "lucide-react";
+import { CalendarDays, Droplets, Gauge, Plus, TrendingDown, TrendingUp, Upload, Zap } from "lucide-react";
 import * as React from "react";
 
 import { NFDataTable, NFDialog, NFPagination, NFStatCard, type Column } from "@/components/nestflow/data";
@@ -43,6 +43,8 @@ import type {
 } from "@/types";
 import { formatCurrency, formatDate } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
+
+import UtilityImportDialog from "./UtilityImportDialog";
 
 const CONFIG: Record<
   Utility,
@@ -85,6 +87,7 @@ export default function UtilityPage({ utility }: { utility: Utility }) {
   const [flats, setFlats] = React.useState<Flat[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [entryOpen, setEntryOpen] = React.useState(false);
+  const [importOpen, setImportOpen] = React.useState(false);
   const [reload, setReload] = React.useState(0);
 
   // Flats to choose from. A resident gets only their own back, so the same
@@ -260,9 +263,14 @@ export default function UtilityPage({ utility }: { utility: Utility }) {
         }
         actions={
           canManage ? (
-            <NFButton onClick={() => setEntryOpen(true)}>
-              <Plus /> Record readings
-            </NFButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <NFButton variant="secondary" onClick={() => setImportOpen(true)}>
+                <Upload className="size-4" /> Import Excel
+              </NFButton>
+              <NFButton onClick={() => setEntryOpen(true)}>
+                <Plus /> Record readings
+              </NFButton>
+            </div>
           ) : undefined
         }
       />
@@ -413,15 +421,24 @@ export default function UtilityPage({ utility }: { utility: Utility }) {
       </NFCard>
 
       {canManage && (
-        <BulkEntryDialog
-          open={entryOpen}
-          onOpenChange={setEntryOpen}
-          utility={utility}
-          onSaved={() => {
-            setEntryOpen(false);
-            setReload((n) => n + 1);
-          }}
-        />
+        <>
+          <BulkEntryDialog
+            open={entryOpen}
+            onOpenChange={setEntryOpen}
+            utility={utility}
+            onSaved={() => {
+              setEntryOpen(false);
+              setReload((n) => n + 1);
+            }}
+          />
+          <UtilityImportDialog
+            open={importOpen}
+            utility={utility}
+            unit={config.unit}
+            onClose={() => setImportOpen(false)}
+            onSaved={() => setReload((n) => n + 1)}
+          />
+        </>
       )}
     </>
   );

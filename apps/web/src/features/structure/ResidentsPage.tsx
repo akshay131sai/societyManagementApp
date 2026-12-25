@@ -1,6 +1,7 @@
-import { Pencil, Plus, Star, Trash2, UserPlus, Users } from "lucide-react";
+import { Download, Pencil, Plus, Star, Trash2, Upload, UserPlus, Users } from "lucide-react";
 import * as React from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
+import Select from "react-select";
 
 import {
   NFConfirmDialog,
@@ -37,6 +38,8 @@ import {
 import { formatDate, formatNumber, formatPhone } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
 
+import ResidentImportDialog from "./ResidentImportDialog";
+
 export default function ResidentsPage() {
   const principal = useAppSelector((s) => s.auth.principal);
   const canManage = hasPermission(principal, "resident.manage");
@@ -55,10 +58,12 @@ export default function ResidentsPage() {
   const [refreshKey, setRefreshKey] = React.useState(0);
 
   const [editing, setEditing] = React.useState<Resident | null | "new">(null);
+  const [importOpen, setImportOpen] = React.useState(false);
   const [viewing, setViewing] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState<Resident | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
 
   const [debouncedQ, setDebouncedQ] = React.useState("");
   React.useEffect(() => {
@@ -99,6 +104,63 @@ export default function ResidentsPage() {
       .finally(() => setLoading(false));
     return () => controller.abort();
   }, [page, debouncedQ, buildingId, residentType, refreshKey, canSeeSocietyTotals]);
+
+  async function handleExportResidents() {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const items: Resident[] = [];
+      let p = 1;
+      while (true) {
+        const result = await api.get<Page<Resident>>("/residents", {
+          page: p,
+          limit: 100,
+          q: debouncedQ,
+          building_id: buildingId,
+          resident_type: residentType,
+        });
+        items.push(...result.items);
+        if (p >= result.pages || result.items.length === 0) break;
+        p += 1;
+      }
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = [
+        "flat_number",
+        "full_name",
+        "email",
+        "phone",
+        "resident_type",
+        "is_primary",
+      ].join(",");
+      const rows = items.map((r) =>
+        [
+          esc(r.flat_number),
+          esc(r.full_name),
+          esc(r.email ?? ""),
+          esc(r.phone ?? ""),
+          esc(r.resident_type),
+          esc(r.is_primary),
+        ].join(","),
+      );
+      const blob = new Blob([[header, ...rows].join("\n")], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "residents-export.csv";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setNotice(`Exported ${items.length} resident(s) to residents-export.csv.`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not export residents.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function runDelete() {
     if (!deleting) return;
@@ -223,12 +285,33 @@ export default function ResidentsPage() {
         }
         actions={
           canManage && !noFlats ? (
-            <NFButton onClick={() => setEditing("new")}>
-              <Plus /> Add resident
-            </NFButton>
+            <div className="flex flex-wrap items-center gap-2">
+              <NFButton variant="secondary" onClick={() => setImportOpen(true)}>
+                <Upload className="size-4" /> Import
+              </NFButton>
+              <NFButton
+                variant="secondary"
+                onClick={() => void handleExportResidents()}
+                disabled={busy}
+              >
+                <Download className="size-4" /> Export
+              </NFButton>
+              <NFButton onClick={() => setEditing("new")}>
+                <Plus /> Add resident
+              </NFButton>
+            </div>
           ) : undefined
         }
       />
+
+      {notice && (
+        <div
+          role="status"
+          className="mb-5 rounded-[var(--nf-radius)] border border-[var(--nf-success)]/30 bg-[var(--nf-success-subtle)] p-3.5 text-sm text-[var(--nf-success)]"
+        >
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div
@@ -349,6 +432,11 @@ export default function ResidentsPage() {
         onClose={() => setEditing(null)}
         onSaved={refresh}
       />
+      <ResidentImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onSaved={refresh}
+      />
       <ResidentDetailDialog
         residentId={viewing}
         canManage={canManage}
@@ -390,6 +478,7 @@ function ResidentDialog({
   const {
     register,
     handleSubmit,
+    control,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<{
@@ -545,14 +634,62 @@ function ResidentDialog({
           htmlFor="r-user"
           hint="Links this person to a society login so they see their own flat"
         >
-          <NFSelect id="r-user" {...register("user_id")}>
-            <option value="">Not linked</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.full_name} ({u.email})
-              </option>
-            ))}
-          </NFSelect>
+          <Controller
+            name="user_id"
+            control={control}
+            render={({ field }) => {
+              const options = users.map((u) => ({
+                value: u.id,
+                label: `${u.full_name} (${u.email})`,
+              }));
+              const selected = options.find((o) => o.value === field.value) ?? null;
+              return (
+                <Select
+                  inputId="r-user"
+                  isClearable
+                  isSearchable
+                  placeholder="Not linked (search name or email…)"
+                  options={options}
+                  value={selected}
+                  onChange={(opt) => field.onChange(opt?.value ?? "")}
+                  menuPortalTarget={typeof document !== "undefined" ? document.body : null}
+                  styles={{
+                    menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+                    control: (base, state) => ({
+                      ...base,
+                      minHeight: "40px",
+                      borderRadius: "var(--nf-radius-sm)",
+                      borderColor: state.isFocused ? "var(--nf-primary)" : "var(--nf-border)",
+                      boxShadow: state.isFocused ? "0 0 0 1px var(--nf-primary)" : "none",
+                      backgroundColor: "var(--nf-surface)",
+                      fontSize: "0.875rem",
+                      "&:hover": { borderColor: "var(--nf-border-strong)" },
+                    }),
+                    option: (base, state) => ({
+                      ...base,
+                      fontSize: "0.875rem",
+                      backgroundColor: state.isSelected
+                        ? "var(--nf-primary)"
+                        : state.isFocused
+                          ? "var(--nf-primary-subtle)"
+                          : "var(--nf-surface)",
+                      color: state.isSelected ? "var(--nf-primary-foreground)" : "var(--nf-text)",
+                    }),
+                    menu: (base) => ({
+                      ...base,
+                      borderRadius: "var(--nf-radius-sm)",
+                      border: "1px solid var(--nf-border)",
+                      backgroundColor: "var(--nf-surface)",
+                      boxShadow: "var(--nf-shadow-md)",
+                    }),
+                    singleValue: (base) => ({ ...base, color: "var(--nf-text)" }),
+                    input: (base) => ({ ...base, color: "var(--nf-text)" }),
+                    placeholder: (base) => ({ ...base, color: "var(--nf-text-muted)" }),
+                  }}
+                />
+              );
+            }}
+          />
         </NFField>
 
         <label className="flex cursor-pointer items-center gap-2.5 sm:col-span-2">
@@ -593,6 +730,7 @@ function ResidentDetailDialog({
   const {
     register,
     handleSubmit,
+    control,
     reset,
     formState: { errors, isSubmitting },
   } = useForm<{

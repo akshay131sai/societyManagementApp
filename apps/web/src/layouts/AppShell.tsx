@@ -21,6 +21,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import * as React from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
@@ -326,15 +327,33 @@ export default function AppShell() {
   const subscription = useAppSelector((s) => s.auth.subscription);
   const authProvider = useAppSelector((s) => s.auth.authProvider);
 
-  // Close the drawer whenever the route changes.
+  // Close the drawer whenever the route changes and trigger the slim top loader.
+  const [navLoading, setNavLoading] = React.useState(false);
   React.useEffect(() => {
     dispatch(setMobileNav(false));
+    setNavLoading(true);
+    const t = window.setTimeout(() => setNavLoading(false), 260);
+    return () => window.clearTimeout(t);
   }, [location.pathname, dispatch]);
 
   const current = navigation.find((n) => location.pathname.startsWith(n.path));
 
   return (
     <div className="flex min-h-dvh bg-[var(--nf-background)]">
+      {/* Slim top route-transition progress bar (GPU-composited scaleX) */}
+      <AnimatePresence>
+        {navLoading && (
+          <motion.div
+            key={location.pathname + "-loader"}
+            aria-hidden
+            initial={{ scaleX: 0, opacity: 1 }}
+            animate={{ scaleX: 1, opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.2, 0, 0, 1] }}
+            className="fixed inset-x-0 top-0 z-50 h-[2.5px] origin-left bg-[var(--nf-primary)] will-change-transform"
+          />
+        )}
+      </AnimatePresence>
       {/* Desktop sidebar */}
       <aside
         className={cn(
@@ -424,7 +443,15 @@ export default function AppShell() {
         </header>
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 pb-24 sm:px-6 md:pb-6">
-          <Outlet />
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+            className="will-change-[transform,opacity]"
+          >
+            <Outlet />
+          </motion.div>
         </main>
       </div>
 
