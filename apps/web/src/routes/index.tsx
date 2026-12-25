@@ -23,6 +23,7 @@ import { hasPermission, homePathFor } from "@/utils/permissions";
 
 /* --- Auth (small; eager so sign-in never waits on a chunk) ---------------- */
 const LoginPage = React.lazy(() => import("@/features/auth/LoginPage"));
+const SetPasswordPage = React.lazy(() => import("@/features/auth/SetPasswordPage"));
 
 /* --- Blocked states ------------------------------------------------------ */
 const Blocked = () => import("@/features/auth/BlockedPages");
@@ -113,6 +114,7 @@ export default function AppRoutes() {
     <Suspended>
       <Routes>
         {/* Public */}
+        <Route path="/set-password" element={<SetPasswordPage />} />
         <Route element={<RedirectIfAuthenticated />}>
           <Route path="/login" element={<LoginPage />} />
         </Route>

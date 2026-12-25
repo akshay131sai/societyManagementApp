@@ -29,23 +29,23 @@ export interface ThemeConfig {
 }
 
 export const DEFAULT_THEME: ThemeConfig = {
-  themeMode: "system",
-  primaryColor: "#4F46E5",
-  secondaryColor: "#0EA5E9",
-  accentColor: "#8B5CF6",
-  sidebarColor: "#101828",
-  borderRadius: 14,
+  themeMode: "light",
+  primaryColor: "#1A73E8",
+  secondaryColor: "#1E8E3E",
+  accentColor: "#9334E6",
+  sidebarColor: "#F8F9FA",
+  borderRadius: 12,
   logoUrl: null,
   societyName: null,
 };
 
 export const THEME_PRESETS: Record<string, string> = {
+  Blue: "#1A73E8",
   Indigo: "#4F46E5",
-  Blue: "#2563EB",
-  Purple: "#7C3AED",
+  Purple: "#9334E6",
   Pink: "#DB2777",
-  Green: "#059669",
-  Orange: "#EA580C",
+  Green: "#1E8E3E",
+  Orange: "#E37400",
 };
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
@@ -239,31 +239,31 @@ export function deriveTokens(config: ThemeConfig): Record<string, string> {
     "--nf-accent": accent,
     "--nf-accent-foreground": readableForeground(accent),
 
-    "--nf-background": dark ? neutral(0.17, hue, true) : neutral(0.975, hue, false),
+    "--nf-background": dark ? neutral(0.17, hue, true) : "#ffffff",
     "--nf-surface": dark ? neutral(0.22, hue, true) : "#ffffff",
     "--nf-surface-raised": dark ? neutral(0.26, hue, true) : "#ffffff",
 
     "--nf-sidebar": sidebar,
-    "--nf-sidebar-foreground": sidebarIsDark ? "#cbd5e1" : "#334155",
-    "--nf-sidebar-active": shift(sidebar, sidebarIsDark ? 1.45 : 0.92),
+    "--nf-sidebar-foreground": sidebarIsDark ? "#e8eaed" : "#3c4043",
+    "--nf-sidebar-active": sidebarIsDark ? shift(sidebar, 1.45) : subtle(primary, false),
 
-    "--nf-text": dark ? neutral(0.96, hue, true) : neutral(0.22, hue, false),
-    "--nf-text-muted": dark ? neutral(0.7, hue, true) : neutral(0.55, hue, false),
-    "--nf-text-subtle": dark ? neutral(0.55, hue, true) : neutral(0.68, hue, false),
-    "--nf-border": dark ? neutral(0.29, hue, true) : neutral(0.91, hue, false),
-    "--nf-border-strong": dark ? neutral(0.38, hue, true) : neutral(0.85, hue, false),
+    "--nf-text": dark ? neutral(0.96, hue, true) : "#202124",
+    "--nf-text-muted": dark ? neutral(0.7, hue, true) : "#5f6368",
+    "--nf-text-subtle": dark ? neutral(0.55, hue, true) : "#80868b",
+    "--nf-border": dark ? neutral(0.29, hue, true) : "#dadce0",
+    "--nf-border-strong": dark ? neutral(0.38, hue, true) : "#bdc1c6",
     "--nf-ring": primary,
 
     // Semantic colours stay fixed across societies; only their subtle
     // backgrounds follow the mode.
-    "--nf-success": dark ? "#34d399" : "#059669",
-    "--nf-success-subtle": dark ? "#052e23" : "#ecfdf5",
-    "--nf-warning": dark ? "#fbbf24" : "#d97706",
-    "--nf-warning-subtle": dark ? "#2e1e05" : "#fffbeb",
-    "--nf-danger": dark ? "#f87171" : "#dc2626",
-    "--nf-danger-subtle": dark ? "#2e1010" : "#fef2f2",
-    "--nf-info": dark ? "#38bdf8" : "#0284c7",
-    "--nf-info-subtle": dark ? "#05233a" : "#f0f9ff",
+    "--nf-success": dark ? "#34d399" : "#1e8e3e",
+    "--nf-success-subtle": dark ? "#052e23" : "#e6f4ea",
+    "--nf-warning": dark ? "#fbbf24" : "#e37400",
+    "--nf-warning-subtle": dark ? "#2e1e05" : "#fef7e0",
+    "--nf-danger": dark ? "#f87171" : "#d93025",
+    "--nf-danger-subtle": dark ? "#2e1010" : "#fce8e6",
+    "--nf-info": dark ? "#38bdf8" : "#1a73e8",
+    "--nf-info-subtle": dark ? "#05233a" : "#e8f0fe",
 
     "--nf-radius": `${radius}px`,
     "--nf-radius-sm": `${Math.max(radius - 6, 2)}px`,

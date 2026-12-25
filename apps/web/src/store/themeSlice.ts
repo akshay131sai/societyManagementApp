@@ -28,6 +28,18 @@ const initialState: ThemeState = {
 };
 
 export function fromPayload(payload: ThemePayload): ThemeConfig {
+  const isLegacyDefault =
+    payload.primary_color?.toUpperCase() === "#4F46E5" &&
+    payload.sidebar_color?.toUpperCase() === "#101828";
+
+  if (isLegacyDefault) {
+    return {
+      ...DEFAULT_THEME,
+      logoUrl: payload.logo_url,
+      societyName: payload.society_name ?? null,
+    };
+  }
+
   return {
     themeMode: payload.theme_mode,
     primaryColor: payload.primary_color,

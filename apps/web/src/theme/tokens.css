@@ -14,8 +14,8 @@
    ========================================================================== */
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Google Sans", "Roboto", "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
 
   /* Bridge the runtime custom properties into Tailwind's utility namespace,
@@ -62,50 +62,50 @@
 }
 
 :root {
-  --nf-primary: #4f46e5;
-  --nf-primary-hover: #4338ca;
-  --nf-primary-active: #3730a3;
+  --nf-primary: #1a73e8;
+  --nf-primary-hover: #1765cc;
+  --nf-primary-active: #1557b0;
   --nf-primary-foreground: #ffffff;
-  --nf-primary-subtle: #eef2ff;
+  --nf-primary-subtle: #e8f0fe;
 
-  --nf-secondary: #0ea5e9;
+  --nf-secondary: #1e8e3e;
   --nf-secondary-foreground: #ffffff;
-  --nf-accent: #8b5cf6;
+  --nf-accent: #9334e6;
   --nf-accent-foreground: #ffffff;
 
-  --nf-background: #f7f8fa;
+  --nf-background: #ffffff;
   --nf-surface: #ffffff;
   --nf-surface-raised: #ffffff;
-  --nf-sidebar: #101828;
-  --nf-sidebar-foreground: #cbd5e1;
-  --nf-sidebar-active: #1d2939;
+  --nf-sidebar: #f8f9fa;
+  --nf-sidebar-foreground: #3c4043;
+  --nf-sidebar-active: #e8f0fe;
 
-  --nf-text: #101828;
-  --nf-text-muted: #667085;
-  --nf-text-subtle: #98a2b3;
-  --nf-border: #e4e7ec;
-  --nf-border-strong: #d0d5dd;
-  --nf-ring: #4f46e5;
+  --nf-text: #202124;
+  --nf-text-muted: #5f6368;
+  --nf-text-subtle: #80868b;
+  --nf-border: #dadce0;
+  --nf-border-strong: #bdc1c6;
+  --nf-ring: #1a73e8;
 
   /* Semantic colours are fixed. Red must mean danger in every society. */
-  --nf-success: #059669;
-  --nf-success-subtle: #ecfdf5;
-  --nf-warning: #d97706;
-  --nf-warning-subtle: #fffbeb;
-  --nf-danger: #dc2626;
-  --nf-danger-subtle: #fef2f2;
-  --nf-info: #0284c7;
-  --nf-info-subtle: #f0f9ff;
+  --nf-success: #1e8e3e;
+  --nf-success-subtle: #e6f4ea;
+  --nf-warning: #e37400;
+  --nf-warning-subtle: #fef7e0;
+  --nf-danger: #d93025;
+  --nf-danger-subtle: #fce8e6;
+  --nf-info: #1a73e8;
+  --nf-info-subtle: #e8f0fe;
 
-  --nf-radius: 14px;
-  --nf-radius-sm: calc(var(--nf-radius) - 6px);
+  --nf-radius: 12px;
+  --nf-radius-sm: calc(var(--nf-radius) - 4px);
   --nf-radius-lg: calc(var(--nf-radius) + 4px);
-  --nf-radius-xl: calc(var(--nf-radius) + 10px);
+  --nf-radius-xl: calc(var(--nf-radius) + 12px);
 
-  --nf-shadow-sm: 0 1px 2px 0 rgb(16 24 40 / 0.05);
-  --nf-shadow: 0 1px 3px 0 rgb(16 24 40 / 0.1), 0 1px 2px -1px rgb(16 24 40 / 0.06);
-  --nf-shadow-md: 0 4px 8px -2px rgb(16 24 40 / 0.1), 0 2px 4px -2px rgb(16 24 40 / 0.06);
-  --nf-shadow-lg: 0 12px 16px -4px rgb(16 24 40 / 0.08), 0 4px 6px -2px rgb(16 24 40 / 0.03);
+  --nf-shadow-sm: 0 1px 2px 0 rgb(60 64 67 / 0.1), 0 1px 3px 1px rgb(60 64 67 / 0.06);
+  --nf-shadow: 0 1px 3px 0 rgb(60 64 67 / 0.14), 0 2px 6px 2px rgb(60 64 67 / 0.08);
+  --nf-shadow-md: 0 2px 6px 0 rgb(60 64 67 / 0.15), 0 4px 12px 3px rgb(60 64 67 / 0.09);
+  --nf-shadow-lg: 0 4px 8px 3px rgb(60 64 67 / 0.12), 0 12px 24px 4px rgb(60 64 67 / 0.1);
 }
 
 /* Dark neutrals.

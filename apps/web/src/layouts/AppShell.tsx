@@ -52,19 +52,19 @@ function SidebarContent({
   const subtitle = principal?.is_super_admin ? "Platform" : society?.city;
 
   return (
-    <div className="flex h-full flex-col bg-[var(--nf-sidebar)]">
+    <div className="flex h-full flex-col border-r border-[var(--nf-border)] bg-[var(--nf-sidebar)]">
       {/* Brand */}
       <div
         className={cn(
-          "flex h-16 shrink-0 items-center gap-3 border-b border-white/10 px-4",
-          collapsed && "justify-center px-2",
+          "flex h-16 shrink-0 items-center gap-3 border-b border-[var(--nf-border)] px-4",
+          collapsed ? "justify-center px-2" : "justify-center px-2 lg:justify-start lg:px-4",
         )}
       >
         {logoUrl ? (
           <img src={logoUrl} alt="" className="size-9 shrink-0 rounded-[var(--nf-radius-sm)] object-cover" />
         ) : (
           <span
-            className="flex size-9 shrink-0 items-center justify-center rounded-[var(--nf-radius-sm)] font-bold text-[var(--nf-primary-foreground)]"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full font-bold text-[var(--nf-primary-foreground)] nf-shadow-sm"
             style={{ backgroundColor: "var(--nf-primary)" }}
             aria-hidden
           >
@@ -72,10 +72,14 @@ function SidebarContent({
           </span>
         )}
         {!collapsed && (
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">{title}</p>
+          <div className={cn("min-w-0", onNavigate ? "block" : "hidden lg:block")}>
+            <p className="truncate text-[15px] font-medium tracking-[-0.01em] text-[var(--nf-text)]">
+              {title}
+            </p>
             {subtitle && (
-              <p className="truncate text-[11px] text-[var(--nf-sidebar-foreground)]">{subtitle}</p>
+              <p className="truncate text-[11px] font-medium text-[var(--nf-text-muted)]">
+                {subtitle}
+              </p>
             )}
           </div>
         )}
@@ -84,7 +88,7 @@ function SidebarContent({
       {/* Navigation */}
       <nav
         aria-label="Main navigation"
-        className="nf-scroll flex-1 space-y-0.5 overflow-y-auto px-2 py-3"
+        className="nf-scroll flex-1 space-y-1 overflow-y-auto px-2 py-3 lg:px-3"
       >
         {navigation.map((item) => {
           const comingSoon = item.badge === "coming_soon";
@@ -103,22 +107,38 @@ function SidebarContent({
               title={collapsed ? item.label : undefined}
               className={({ isActive }) =>
                 cn(
-                  "group flex items-center gap-3 rounded-[var(--nf-radius-sm)] px-3 py-2 text-sm font-medium transition-colors",
-                  collapsed && "justify-center px-2",
+                  "group flex items-center gap-3 rounded-full px-3.5 py-2.5 text-sm font-medium transition-colors",
+                  collapsed
+                    ? "justify-center px-2"
+                    : onNavigate
+                      ? "justify-start"
+                      : "justify-center px-2 lg:justify-start lg:px-3.5",
                   comingSoon
-                    ? "cursor-not-allowed text-[var(--nf-sidebar-foreground)]/40"
+                    ? "cursor-not-allowed text-[var(--nf-text-subtle)]"
                     : isActive
-                      ? "bg-[var(--nf-sidebar-active)] text-white"
-                      : "text-[var(--nf-sidebar-foreground)] hover:bg-white/5 hover:text-white",
+                      ? "bg-[var(--nf-sidebar-active)] text-[var(--nf-primary)]"
+                      : "text-[var(--nf-sidebar-foreground)] hover:bg-[var(--nf-text)]/[0.06] hover:text-[var(--nf-text)]",
                 )
               }
             >
               <NavIcon name={item.icon} className="size-[18px] shrink-0" />
               {!collapsed && (
                 <>
-                  <span className="flex-1 truncate">{item.label}</span>
+                  <span
+                    className={cn(
+                      "flex-1 truncate",
+                      onNavigate ? "block" : "hidden lg:block",
+                    )}
+                  >
+                    {item.label}
+                  </span>
                   {comingSoon && (
-                    <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide">
+                    <span
+                      className={cn(
+                        "rounded-full bg-[var(--nf-text)]/[0.06] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[var(--nf-text-muted)]",
+                        onNavigate ? "inline-flex" : "hidden lg:inline-flex",
+                      )}
+                    >
                       Soon
                     </span>
                   )}
@@ -130,9 +150,14 @@ function SidebarContent({
       </nav>
 
       {/* Footer */}
-      <div className="shrink-0 border-t border-white/10 p-3">
+      <div className="shrink-0 border-t border-[var(--nf-border)] p-3">
         {!collapsed && (
-          <p className="px-1 text-[11px] text-[var(--nf-sidebar-foreground)]/60">
+          <p
+            className={cn(
+              "px-1 text-[11px] text-[var(--nf-text-subtle)]",
+              onNavigate ? "block" : "hidden lg:block",
+            )}
+          >
             NestFlow · v0.1.0
           </p>
         )}
@@ -329,13 +354,17 @@ export default function AppShell() {
             <Dialog.Description className="sr-only">Main application navigation</Dialog.Description>
             <Dialog.Close asChild>
               <button
-                className="absolute right-2 top-4 z-10 rounded-[var(--nf-radius-sm)] p-2 text-white/70 hover:bg-white/10"
+                className="absolute right-2 top-3.5 z-10 rounded-full p-2 text-[var(--nf-text-muted)] transition-colors hover:bg-[var(--nf-text)]/[0.06] hover:text-[var(--nf-text)]"
                 aria-label="Close navigation"
               >
                 <X className="size-5" />
               </button>
             </Dialog.Close>
-            <SidebarContent navigation={navigation} collapsed={false} />
+            <SidebarContent
+              navigation={navigation}
+              collapsed={false}
+              onNavigate={() => dispatch(setMobileNav(false))}
+            />
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

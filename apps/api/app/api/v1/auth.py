@@ -142,3 +142,53 @@ async def record_session(
 )
 async def permissions(principal: PrincipalDep) -> dict[str, Any]:
     return ok(sorted(p.value for p in principal.permissions))
+
+
+from pydantic import BaseModel, Field
+
+
+class SetPasswordFromInviteRequest(BaseModel):
+    token: str = Field(min_length=10)
+    password: str = Field(min_length=8, max_length=128)
+
+
+@router.post(
+    "/set-password",
+    response_model=Envelope[dict],
+    summary="Set initial password from an invite link",
+)
+async def set_password_from_invite(
+    body: SetPasswordFromInviteRequest,
+    central: CentralSession,
+) -> dict[str, Any]:
+    import base64
+    import hashlib
+    import os
+    import uuid
+    from datetime import datetime, timezone
+
+    from app.core.errors import ValidationError
+    from app.services.email import verify_password_setup_token
+
+    try:
+        payload = verify_password_setup_token(body.token)
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
+
+    email = str(payload.get("email", "")).lower()
+    raw_sid = payload.get("society_id")
+    society_id = uuid.UUID(raw_sid) if raw_sid else None
+
+    user = await PlatformUserRepository(central).get_by_email_in_society(email, society_id)
+    if user is None:
+        raise ValidationError("No account found for this password setup link.")
+
+    salt = os.urandom(16)
+    derived = hashlib.scrypt(body.password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+    user.password_hash = f"scrypt$16384$8$1${base64.b64encode(salt).decode()}${base64.b64encode(derived).decode()}"
+    user.password_changed_at = datetime.now(timezone.utc)
+    await central.flush()
+    return ok(
+        {"email": user.email, "password_set": True},
+        message="Password saved. You can now sign in with your email and password.",
+    )

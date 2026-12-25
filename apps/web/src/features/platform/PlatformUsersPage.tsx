@@ -1,11 +1,15 @@
-import { ShieldCheck, Users } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Mail, Pencil, Power, ShieldCheck, Users } from "lucide-react";
 import * as React from "react";
 
 import { NFDataTable, NFPagination, NFSearch, type Column } from "@/components/nestflow/data";
 import {
   NFAvatar,
+  NFButton,
   NFCard,
   NFEmptyState,
+  NFField,
+  NFInput,
   NFPageHeader,
   NFSelect,
   NFStatusBadge,
@@ -24,6 +28,15 @@ export default function PlatformUsersPage() {
   const [q, setQ] = React.useState("");
   const [societyId, setSocietyId] = React.useState("");
   const [debouncedQ, setDebouncedQ] = React.useState("");
+  const [reloadKey, setReloadKey] = React.useState(0);
+  const [notice, setNotice] = React.useState<{
+    tone: "success" | "danger";
+    message: string;
+  } | null>(null);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [editingUser, setEditingUser] = React.useState<PlatformUser | null>(null);
+  const [newEmail, setNewEmail] = React.useState("");
+  const [savingEmail, setSavingEmail] = React.useState(false);
 
   React.useEffect(() => {
     const t = setTimeout(() => {
@@ -61,7 +74,68 @@ export default function PlatformUsersPage() {
       })
       .finally(() => setLoading(false));
     return () => controller.abort();
-  }, [page, debouncedQ, societyId]);
+  }, [page, debouncedQ, societyId, reloadKey]);
+
+  const handleResendEmail = async (u: PlatformUser) => {
+    setBusyId(u.id);
+    setNotice(null);
+    try {
+      await api.post(`/platform/users/${u.id}/resend-password-email`, {});
+      setNotice({ tone: "success", message: `Password reset email sent to ${u.email}.` });
+    } catch (e) {
+      setNotice({
+        tone: "danger",
+        message: e instanceof ApiError ? e.message : "Could not send password reset email.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleActive = async (u: PlatformUser) => {
+    setBusyId(u.id);
+    setNotice(null);
+    try {
+      await api.patch(`/platform/users/${u.id}`, { is_active: !u.is_active });
+      setNotice({
+        tone: "success",
+        message: u.is_active ? `Account deactivated: ${u.email}` : `Account reactivated: ${u.email}`,
+      });
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      setNotice({
+        tone: "danger",
+        message: e instanceof ApiError ? e.message : "Could not update account status.",
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+    const trimmed = newEmail.trim().toLowerCase();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setNotice({ tone: "danger", message: "Enter a valid email address." });
+      return;
+    }
+    setSavingEmail(true);
+    setNotice(null);
+    try {
+      await api.patch(`/platform/users/${editingUser.id}`, { email: trimmed });
+      setNotice({ tone: "success", message: `Email updated to ${trimmed}.` });
+      setEditingUser(null);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setNotice({
+        tone: "danger",
+        message: err instanceof ApiError ? err.message : "Could not update email address.",
+      });
+    } finally {
+      setSavingEmail(false);
+    }
+  };
 
   const societyName = React.useCallback(
     (id: string | null) => societies.find((s) => s.id === id)?.name ?? null,
@@ -121,6 +195,49 @@ export default function PlatformUsersPage() {
       header: "Status",
       render: (u) => <NFStatusBadge status={u.is_active ? "ACTIVE" : "SUSPENDED"} />,
     },
+    {
+      key: "actions",
+      header: "Actions",
+      align: "right",
+      render: (u) => (
+        <div className="flex items-center justify-end gap-1">
+          <NFButton
+            variant="ghost"
+            size="icon-sm"
+            title="Resend password setup/reset email"
+            aria-label={`Resend password email to ${u.email}`}
+            disabled={busyId === u.id}
+            onClick={() => void handleResendEmail(u)}
+          >
+            <Mail className="size-4" />
+          </NFButton>
+          <NFButton
+            variant="ghost"
+            size="icon-sm"
+            title="Change email address"
+            aria-label={`Change email for ${u.email}`}
+            disabled={busyId === u.id}
+            onClick={() => {
+              setEditingUser(u);
+              setNewEmail(u.email);
+            }}
+          >
+            <Pencil className="size-4" />
+          </NFButton>
+          <NFButton
+            variant="ghost"
+            size="icon-sm"
+            title={u.is_active ? "Deactivate account" : "Reactivate account"}
+            aria-label={u.is_active ? `Deactivate ${u.email}` : `Reactivate ${u.email}`}
+            disabled={busyId === u.id}
+            onClick={() => void handleToggleActive(u)}
+            className={u.is_active ? "text-[var(--nf-danger)] hover:bg-[var(--nf-danger-subtle)]" : "text-[var(--nf-success)] hover:bg-[var(--nf-success-subtle)]"}
+          >
+            <Power className="size-4" />
+          </NFButton>
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -129,6 +246,19 @@ export default function PlatformUsersPage() {
         title="Platform Users"
         description="Every account that can sign in — super admins and each society's members. Society roles are managed inside the society itself."
       />
+
+      {notice && (
+        <div
+          role="status"
+          className={
+            notice.tone === "success"
+              ? "mb-4 rounded-[var(--nf-radius-sm)] border border-[var(--nf-success)]/25 bg-[var(--nf-success-subtle)] px-4 py-3 text-sm text-[var(--nf-success)]"
+              : "mb-4 rounded-[var(--nf-radius-sm)] border border-[var(--nf-danger)]/25 bg-[var(--nf-danger-subtle)] px-4 py-3 text-sm text-[var(--nf-danger)]"
+          }
+        >
+          {notice.message}
+        </div>
+      )}
 
       {error && (
         <div
@@ -189,6 +319,38 @@ export default function PlatformUsersPage() {
           />
         )}
       </NFCard>
+
+      <Dialog.Root open={!!editingUser} onOpenChange={(o) => !o && setEditingUser(null)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(420px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-surface)] p-6 nf-shadow-lg">
+            <Dialog.Title className="text-base font-medium text-[var(--nf-text)]">
+              Change email address
+            </Dialog.Title>
+            <Dialog.Description className="mt-1 text-sm text-[var(--nf-text-muted)]">
+              Update the registered email for {editingUser?.display_name}.
+            </Dialog.Description>
+            <form onSubmit={handleSaveEmail} className="mt-4 space-y-4">
+              <NFField label="New email address" required>
+                <NFInput
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  required
+                />
+              </NFField>
+              <div className="flex justify-end gap-2">
+                <NFButton type="button" variant="ghost" onClick={() => setEditingUser(null)}>
+                  Cancel
+                </NFButton>
+                <NFButton type="submit" loading={savingEmail}>
+                  Save email
+                </NFButton>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </>
   );
 }

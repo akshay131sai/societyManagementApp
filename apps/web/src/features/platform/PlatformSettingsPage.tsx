@@ -14,6 +14,8 @@ import {
 import { ApiError, api } from "@/services/api";
 import { formatDateTime, formatNumber } from "@/utils/format";
 
+import SmtpConfigCard from "./SmtpConfigCard";
+
 interface SchedulerJob {
   id: string;
   next_run: string | null;
@@ -255,6 +257,7 @@ export default function PlatformSettingsPage() {
           )}
         </NFCardBody>
       </NFCard>
+      <SmtpConfigCard />
     </>
   );
 }

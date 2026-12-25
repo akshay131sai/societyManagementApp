@@ -11,6 +11,7 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
 
 from app.api.deps import CentralSession, SuperAdmin, TenantManager
 from app.core.errors import NotFoundError
@@ -113,6 +114,26 @@ async def create_society(
     result = await SocietyService(central, manager).create(
         body, principal, request_id=_rid(request)
     )
+
+    from app.services.email import (
+        create_password_setup_token,
+        load_smtp_config,
+        send_admin_invite_email,
+    )
+
+    invite_token = create_password_setup_token(
+        email=result.admin.email,
+        society_id=str(result.society.id),
+    )
+    frontend_url = load_smtp_config()["frontend_url"]
+    setup_url = f"{frontend_url}/set-password?token={invite_token}"
+    invite_sent = await send_admin_invite_email(
+        to_email=result.admin.email,
+        display_name=result.admin.display_name,
+        society_name=result.society.name,
+        setup_url=setup_url,
+    )
+
     return ok(
         {
             "society": SocietyRead.model_validate(result.society),
@@ -120,6 +141,7 @@ async def create_society(
             "alembic_revision": result.alembic_revision,
             "admin_email": result.admin.email,
             "admin_firebase_uid": result.admin.firebase_uid,
+            "invite_email_sent": invite_sent,
             "subscription": {
                 "id": result.subscription.id,
                 "plan_name": result.subscription.plan.name if result.subscription.plan else None,
@@ -129,7 +151,14 @@ async def create_society(
             },
             "resumed": result.resumed,
         },
-        message=f"Society '{result.society.name}' provisioned successfully.",
+        message=(
+            f"Society '{result.society.name}' provisioned successfully. "
+            + (
+                f"Password setup email sent to {result.admin.email}."
+                if invite_sent
+                else "Password setup email could not be sent (check SMTP settings)."
+            )
+        ),
     )
 
 
@@ -442,6 +471,104 @@ async def list_platform_users(
     )
 
 
+class PlatformUserUpdateRequest(BaseModel):
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    is_active: bool | None = None
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=Envelope[dict],
+    summary="Update a platform user's email or active status",
+)
+async def update_platform_user(
+    user_id: uuid.UUID,
+    body: PlatformUserUpdateRequest,
+    principal: SuperAdmin,
+    central: CentralSession,
+) -> dict[str, Any]:
+    from app.core.errors import ConflictError, ValidationError
+    from app.repositories.central import PlatformUserRepository
+    from app.schemas.platform import PlatformUserRead
+
+    repo = PlatformUserRepository(central)
+    user = await repo.get(user_id)
+    if user is None:
+        raise NotFoundError("Platform user not found.")
+
+    if body.email is not None:
+        new_email = body.email.strip().lower()
+        if "@" not in new_email:
+            raise ValidationError("Enter a valid email address.")
+        if new_email != user.email.lower():
+            existing = await repo.get_by_email_in_society(new_email, user.society_id)
+            if existing is not None and existing.id != user.id:
+                raise ConflictError(f"Another account already uses {new_email}.")
+            user.email = new_email
+            if user.firebase_uid.startswith("pending:"):
+                user.firebase_uid = f"pending:{new_email}"
+
+    if body.is_active is not None:
+        if user.id == principal.platform_user_id and not body.is_active:
+            raise ValidationError("You cannot deactivate your own account.")
+        user.is_active = body.is_active
+
+    await central.flush()
+    return ok(
+        PlatformUserRead.model_validate(user).model_dump(),
+        message="User updated successfully.",
+    )
+
+
+@router.post(
+    "/users/{user_id}/resend-password-email",
+    response_model=Envelope[dict],
+    summary="Resend password setup/reset email to a platform user",
+)
+async def resend_password_email(
+    user_id: uuid.UUID,
+    principal: SuperAdmin,
+    central: CentralSession,
+) -> dict[str, Any]:
+    from app.core.errors import ValidationError
+    from app.repositories.central import PlatformUserRepository, SocietyRepository
+    from app.services.email import (
+        create_password_setup_token,
+        load_smtp_config,
+        send_admin_invite_email,
+    )
+
+    user = await PlatformUserRepository(central).get(user_id)
+    if user is None:
+        raise NotFoundError("Platform user not found.")
+
+    society_name = "NestFlow"
+    if user.society_id is not None:
+        society = await SocietyRepository(central).get(user.society_id)
+        if society is not None:
+            society_name = society.name
+
+    token = create_password_setup_token(
+        email=user.email,
+        society_id=str(user.society_id) if user.society_id else None,
+    )
+    frontend_url = load_smtp_config()["frontend_url"]
+    setup_url = f"{frontend_url}/set-password?token={token}"
+    sent = await send_admin_invite_email(
+        to_email=user.email,
+        display_name=user.display_name,
+        society_name=society_name,
+        setup_url=setup_url,
+    )
+    if not sent:
+        raise ValidationError("Could not send email. Check your SMTP settings.")
+
+    return ok(
+        {"sent": True, "email": user.email},
+        message=f"Password setup email sent to {user.email}.",
+    )
+
+
 @router.get("/audit-logs", response_model=Envelope[Page[dict]], summary="Platform audit log")
 async def list_audit_logs(
     principal: SuperAdmin,
@@ -462,4 +589,133 @@ async def list_audit_logs(
             limit=params.limit,
             total=total,
         )
+    )
+
+
+# --------------------------------------------------------------------------- #
+# SMTP test email
+# --------------------------------------------------------------------------- #
+
+
+class SmtpTestRequest(BaseModel):
+    to_email: str = Field(min_length=3, max_length=255)
+    host: str | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
+    encryption: str | None = None
+    username: str | None = None
+    password: str | None = None
+    from_name: str | None = None
+    from_email: str | None = None
+
+
+def _send_smtp_email_sync(
+    *,
+    host: str,
+    port: int,
+    encryption: str,
+    username: str,
+    password: str,
+    from_name: str,
+    from_email: str,
+    to_email: str,
+) -> None:
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+
+    msg = EmailMessage()
+    msg["Subject"] = "NestFlow SMTP Test Email"
+    msg["From"] = f"{from_name} <{from_email}>" if from_name else from_email
+    msg["To"] = to_email
+    msg.set_content(
+        f"This is a test email from NestFlow.\n\n"
+        f"SMTP Host: {host}:{port} ({encryption.upper()})\n"
+        f"From: {from_email}\n"
+    )
+
+    enc = encryption.lower()
+    if enc == "ssl":
+        context = ssl.create_default_context()
+        with smtplib.SMTP_SSL(host, port, timeout=15, context=context) as server:
+            if username and password:
+                server.login(username, password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.ehlo()
+            if enc == "starttls":
+                context = ssl.create_default_context()
+                server.starttls(context=context)
+                server.ehlo()
+            if username and password:
+                server.login(username, password)
+            server.send_message(msg)
+
+
+@router.post(
+    "/settings/smtp/test",
+    response_model=Envelope[dict],
+    summary="Send a test email via SMTP",
+)
+async def test_smtp(
+    body: SmtpTestRequest,
+    principal: SuperAdmin,
+) -> dict[str, Any]:
+    import asyncio
+    import os
+    from pathlib import Path
+
+    from app.core.errors import ValidationError
+
+    # Load apps/api/.env fallback values if not already in os.environ
+    env_file = Path(__file__).resolve().parents[3] / ".env"
+    file_env: dict[str, str] = {}
+    if env_file.exists():
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            file_env[k.strip()] = v.strip()
+
+    def cfg(key: str, default: str = "") -> str:
+        return os.environ.get(key) or file_env.get(key, default)
+
+    host = (body.host or cfg("SMTP_HOST")).strip()
+    port = body.port or int(cfg("SMTP_PORT", "587"))
+    encryption = (body.encryption or cfg("SMTP_ENCRYPTION", "starttls")).strip().lower()
+    username = (body.username or cfg("SMTP_USERNAME")).strip()
+    password = body.password if body.password else cfg("SMTP_PASSWORD")
+    from_name = (body.from_name or cfg("SMTP_FROM_NAME", "NestFlow")).strip()
+    from_email = (body.from_email or cfg("SMTP_FROM_EMAIL")).strip()
+
+    if not host:
+        raise ValidationError("SMTP host is not configured.")
+    if not from_email:
+        raise ValidationError("SMTP From Email is not configured.")
+
+    try:
+        await asyncio.to_thread(
+            _send_smtp_email_sync,
+            host=host,
+            port=port,
+            encryption=encryption,
+            username=username,
+            password=password,
+            from_name=from_name,
+            from_email=from_email,
+            to_email=body.to_email.strip(),
+        )
+    except Exception as exc:
+        raise ValidationError(f"SMTP send failed: {exc}") from exc
+
+    return ok(
+        {
+            "sent": True,
+            "to_email": body.to_email.strip(),
+            "host": host,
+            "port": port,
+            "encryption": encryption,
+        },
+        message=f"Test email sent to {body.to_email.strip()} via {host}:{port}.",
     )
