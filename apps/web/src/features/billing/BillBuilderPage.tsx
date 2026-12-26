@@ -37,6 +37,7 @@ import {
 } from "@/components/nestflow/primitives";
 import { NodeEditor } from "@/features/billing/NodeEditor";
 import { TemplateAssignmentsCard } from "@/features/billing/TemplateAssignmentsCard";
+import { type BaseRate, readBaseRates } from "@/features/billing/baseRates";
 import {
   PRESETS,
   countNodes,
@@ -78,6 +79,7 @@ export default function BillBuilderPage() {
   const [description, setDescription] = React.useState("");
   const [frequency, setFrequency] = React.useState("MONTHLY");
   const [baseMaintenance, setBaseMaintenance] = React.useState("3000");
+  const [baseRates] = React.useState<BaseRate[]>(() => readBaseRates());
   const [lineItems, setLineItems] = React.useState<LineItemSpec[]>([]);
   const [selected, setSelected] = React.useState(0);
 
@@ -98,7 +100,7 @@ export default function BillBuilderPage() {
       try {
         const [f, flatPage] = await Promise.all([
           api.get<FieldSpec[]>("/billing/fields"),
-          api.get<Page<Flat>>("/flats", { limit: 200 }),
+          api.get<Page<Flat>>("/flats", { limit: 100 }),
         ]);
         setFields(f);
         setFlats(flatPage.items);
@@ -339,13 +341,43 @@ export default function BillBuilderPage() {
             <NFCardHeader
               title="Base amount"
               description="Read by the 'Base maintenance' field, unless a flat overrides it."
+              action={
+                <Link
+                  to="/app/billing-master"
+                  className="text-[12px] font-medium text-[var(--nf-primary)] hover:underline"
+                >
+                  Manage rates
+                </Link>
+              }
             />
-            <NFCardBody>
+            <NFCardBody className="space-y-3">
+              {baseRates.length > 0 && (
+                <NFField label="Pick from Billing Master" htmlFor="t-base-preset">
+                  <NFSelect
+                    id="t-base-preset"
+                    value={baseRates.find((r) => r.amount === baseMaintenance)?.id ?? ""}
+                    onChange={(e) => {
+                      const chosen = baseRates.find((r) => r.id === e.target.value);
+                      if (chosen) {
+                        setBaseMaintenance(chosen.amount);
+                        setSaved(false);
+                      }
+                    }}
+                  >
+                    <option value="">Custom amount</option>
+                    {baseRates.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({formatCurrency(r.amount, true)})
+                      </option>
+                    ))}
+                  </NFSelect>
+                </NFField>
+              )}
               <NFField label="Amount" htmlFor="t-base">
                 <NFInput
                   id="t-base"
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
                   value={baseMaintenance}
                   onChange={(e) => {
                     setBaseMaintenance(e.target.value);

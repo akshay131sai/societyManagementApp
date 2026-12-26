@@ -12,11 +12,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+from pathlib import Path
+
 import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -107,6 +110,14 @@ def create_app() -> FastAPI:
     _register_exception_handlers(app)
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
     openapi_docs.install(app)
+
+    uploads_dir = Path(settings.STORAGE_LOCAL_PATH)
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    app.mount(
+        settings.STORAGE_PUBLIC_BASE_URL,
+        StaticFiles(directory=str(uploads_dir)),
+        name="uploads",
+    )
     return app
 
 

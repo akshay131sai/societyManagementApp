@@ -68,12 +68,16 @@ const BillBuilderV2Page = React.lazy(() => import("@/features/billing/BillBuilde
 const BillsV2Page = React.lazy(() =>
   import("@/features/billing/BillsV2Page").then((m) => ({ default: m.BillsV2Page })),
 );
+const BillingMasterPage = React.lazy(() => import("@/features/billing/BillingMasterPage"));
 const BillsPage = React.lazy(() => import("@/features/billing/BillsPage"));
 const PaymentsPage = React.lazy(() => import("@/features/billing/PaymentsPage"));
 
 /* --- Utilities and assets (Phase 4) --------------------------------------- */
 const ResidentDashboard = React.lazy(() => import("@/features/dashboard/ResidentDashboard"));
 const UtilityPage = React.lazy(() => import("@/features/utilities/UtilityPage"));
+const UtilityIntegrationsPage = React.lazy(
+  () => import("@/features/utilities/UtilityIntegrationsPage"),
+);
 const ParkingPage = React.lazy(() => import("@/features/utilities/ParkingPage"));
 const VehiclesPage = React.lazy(() => import("@/features/utilities/VehiclesPage"));
 const PetsPage = React.lazy(() => import("@/features/utilities/PetsPage"));
@@ -195,6 +199,14 @@ export default function AppRoutes() {
                 }
               />
               <Route
+                path="billing-master"
+                element={
+                  <RequirePermission permission="billing.manage_template">
+                    <BillingMasterPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
                 path="bill-templates"
                 element={
                   <RequirePermission permission="billing.manage_template">
@@ -265,6 +277,14 @@ export default function AppRoutes() {
                 element={
                   <RequirePermission permission="electricity.read">
                     <UtilityPage utility="electricity" />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="utility-integrations"
+                element={
+                  <RequirePermission permission="society.settings.manage">
+                    <UtilityIntegrationsPage />
                   </RequirePermission>
                 }
               />

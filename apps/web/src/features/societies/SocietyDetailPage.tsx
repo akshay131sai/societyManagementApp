@@ -1,9 +1,12 @@
 import {
   Archive,
   ArrowLeft,
+  Check,
   Database,
+  ImagePlus,
   Lock,
   RefreshCw,
+  Trash2,
   Unlock,
   Users,
 } from "lucide-react";
@@ -17,6 +20,7 @@ import {
   NFCardBody,
   NFCardHeader,
   NFField,
+  NFInput,
   NFPageHeader,
   NFSkeleton,
   NFStatusBadge,
@@ -36,11 +40,18 @@ export default function SocietyDetailPage() {
   const [busy, setBusy] = React.useState(false);
   const [reason, setReason] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  const [brandName, setBrandName] = React.useState("");
+  const [brandSaving, setBrandSaving] = React.useState(false);
+  const [brandSaved, setBrandSaved] = React.useState(false);
+  const [logoBusy, setLogoBusy] = React.useState(false);
+  const logoInputRef = React.useRef<HTMLInputElement>(null);
 
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      setSociety(await api.get<SocietyDetail>(`/platform/societies/${societyId}`));
+      const detail = await api.get<SocietyDetail>(`/platform/societies/${societyId}`);
+      setSociety(detail);
+      setBrandName(detail.name);
       setError(null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load this society.");
@@ -48,6 +59,74 @@ export default function SocietyDetailPage() {
       setLoading(false);
     }
   }, [societyId]);
+
+  async function saveBrandName(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = brandName.trim();
+    if (trimmed.length < 3) {
+      setError("Apartment name must be at least 3 characters.");
+      return;
+    }
+    setBrandSaving(true);
+    setError(null);
+    try {
+      await api.patch(`/platform/societies/${societyId}`, { name: trimmed });
+      setSociety((prev) => (prev ? { ...prev, name: trimmed } : prev));
+      setBrandSaved(true);
+      setTimeout(() => setBrandSaved(false), 2000);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update apartment name.");
+    } finally {
+      setBrandSaving(false);
+    }
+  }
+
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setLogoBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await api.post<{ logo_url: string | null }>(
+        `/platform/societies/${societyId}/logo`,
+        form,
+      );
+      setSociety((prev) => (prev ? { ...prev, logo_url: res.logo_url } : prev));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not upload logo.");
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function handleLogoRemove() {
+    setLogoBusy(true);
+    setError(null);
+    try {
+      await api.delete(`/platform/societies/${societyId}/logo`);
+      setSociety((prev) => (prev ? { ...prev, logo_url: null } : prev));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not remove logo.");
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function toggleUtilitySync(
+    field: "water_auto_sync_enabled" | "electricity_auto_sync_enabled" | "gas_auto_sync_enabled",
+    nextValue: boolean,
+  ) {
+    setError(null);
+    try {
+      await api.patch(`/platform/societies/${societyId}`, { [field]: nextValue });
+      setSociety((prev) => (prev ? { ...prev, [field]: nextValue } : prev));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update utility sync setting.");
+    }
+  }
 
   React.useEffect(() => {
     void load();
@@ -184,6 +263,116 @@ export default function SocietyDetailPage() {
           tone={society.subscription?.status === "ACTIVE" ? "success" : "warning"}
         />
       </div>
+
+      <NFCard className="mt-5">
+        <NFCardHeader
+          title="Apartment branding"
+          description="Shown in the sidebar for everyone in this society. Logo files are stored locally under var/uploads and the URL is saved in theme_settings."
+        />
+        <NFCardBody className="grid gap-6 sm:grid-cols-2">
+          <form onSubmit={saveBrandName} className="space-y-3">
+            <NFField label="Apartment / society name" htmlFor="brand-name" required>
+              <NFInput
+                id="brand-name"
+                value={brandName}
+                onChange={(e) => setBrandName(e.target.value)}
+                placeholder="e.g. Green Valley Residency"
+              />
+            </NFField>
+            <NFButton type="submit" size="sm" loading={brandSaving}>
+              {brandSaved ? (
+                <>
+                  <Check /> Saved
+                </>
+              ) : (
+                "Save name"
+              )}
+            </NFButton>
+          </form>
+
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-[var(--nf-text)]">Logo</p>
+            <div className="flex items-center gap-4">
+              {society.logo_url ? (
+                <img
+                  src={society.logo_url}
+                  alt={`${society.name} logo`}
+                  className="size-14 rounded-[var(--nf-radius-sm)] border border-[var(--nf-border)] object-cover"
+                />
+              ) : (
+                <div className="flex size-14 items-center justify-center rounded-[var(--nf-radius-sm)] border border-dashed border-[var(--nf-border-strong)] text-xs text-[var(--nf-text-muted)]">
+                  No logo
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  className="hidden"
+                  onChange={handleLogoUpload}
+                />
+                <NFButton
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  loading={logoBusy}
+                  onClick={() => logoInputRef.current?.click()}
+                >
+                  <ImagePlus /> Upload logo
+                </NFButton>
+                {society.logo_url && (
+                  <NFButton
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={logoBusy}
+                    onClick={handleLogoRemove}
+                    className="text-[var(--nf-danger)] hover:bg-[var(--nf-danger-subtle)]"
+                  >
+                    <Trash2 /> Remove
+                  </NFButton>
+                )}
+              </div>
+            </div>
+            <p className="text-xs text-[var(--nf-text-muted)]">
+              PNG, JPG, WEBP, or SVG up to 2 MB.
+            </p>
+          </div>
+        </NFCardBody>
+      </NFCard>
+
+      <NFCard className="mt-5">
+        <NFCardHeader
+          title="Automatic utility meter sync"
+          description="Allow this society's admin to connect smart-meter APIs or webhooks for each utility. Societies can still enter readings manually either way."
+        />
+        <NFCardBody className="grid gap-3 sm:grid-cols-3">
+          {(
+            [
+              ["water_auto_sync_enabled", "Water"],
+              ["electricity_auto_sync_enabled", "Electricity"],
+              ["gas_auto_sync_enabled", "Gas"],
+            ] as const
+          ).map(([field, label]) => {
+            const checked = Boolean(society[field]);
+            return (
+              <label
+                key={field}
+                className="flex cursor-pointer items-center justify-between gap-3 rounded-[var(--nf-radius-sm)] border border-[var(--nf-border)] px-4 py-3 text-sm"
+              >
+                <span className="font-medium text-[var(--nf-text)]">{label}</span>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={(e) => toggleUtilitySync(field, e.target.checked)}
+                  className="size-4 accent-[var(--nf-primary)]"
+                />
+              </label>
+            );
+          })}
+        </NFCardBody>
+      </NFCard>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
         <NFCard>

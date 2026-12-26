@@ -123,7 +123,14 @@ from app.models.tenant.structure import (
     Resident,
 )
 from app.models.tenant.user import TenantUser
-from app.models.tenant.utilities import ElectricityReading, WaterReading
+from app.models.tenant.utilities import (
+    ElectricityReading,
+    FlatMeter,
+    GasReading,
+    UtilityIntegrationConfig,
+    UtilitySyncLog,
+    WaterReading,
+)
 
 __all__ = [
     "ACTIVE_BOOKING_STATUSES",
@@ -163,8 +170,11 @@ __all__ = [
     "FamilyAccessLevel",
     "FamilyMember",
     "FamilyRelationship",
+    "ElectricityReading",
     "Flat",
+    "FlatMeter",
     "Floor",
+    "GasReading",
     "IncidentSeverity",
     "IncidentStatus",
     "MaintenanceBill",
@@ -196,6 +206,8 @@ __all__ = [
     "ThemeMode",
     "ThemeSettings",
     "UserRole",
+    "UtilityIntegrationConfig",
+    "UtilitySyncLog",
     "Vehicle",
     "VehicleType",
     "Visitor",

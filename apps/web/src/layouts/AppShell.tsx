@@ -74,11 +74,11 @@ function SidebarContent({
         )}
         {!collapsed && (
           <div className={cn("min-w-0", onNavigate ? "block" : "hidden lg:block")}>
-            <p className="truncate text-[15px] font-medium tracking-[-0.01em] text-[var(--nf-text)]">
+            <p className="truncate text-[15px] font-semibold tracking-[-0.01em] text-[var(--nf-sidebar-foreground)]">
               {title}
             </p>
             {subtitle && (
-              <p className="truncate text-[11px] font-medium text-[var(--nf-text-muted)]">
+              <p className="truncate text-[11px] font-medium text-[var(--nf-sidebar-foreground)]/75">
                 {subtitle}
               </p>
             )}

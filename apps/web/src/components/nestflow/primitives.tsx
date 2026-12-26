@@ -158,20 +158,34 @@ export const NFTextarea = React.forwardRef<
 ));
 NFTextarea.displayName = "NFTextarea";
 
+const SELECT_CHEVRON_BG =
+  `url("data:image/svg+xml,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#667085" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  )}")`;
+
 export const NFSelect = React.forwardRef<
   HTMLSelectElement,
   React.SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }
->(({ className, invalid, children, ...props }, ref) => (
+>(({ className, invalid, children, style, ...props }, ref) => (
   <select
     ref={ref}
     aria-invalid={invalid || undefined}
     className={cn(
       "h-10 w-full appearance-none rounded-[var(--nf-radius-sm)] border bg-[var(--nf-surface)] px-3 pr-9 text-sm text-[var(--nf-text)]",
-      "bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23667085%22 stroke-width=%222%22 stroke-linecap=%22round%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:16px] bg-[right_0.65rem_center] bg-no-repeat",
       "focus:outline-none focus:ring-2 focus:ring-[var(--nf-ring)]/30 focus:border-[var(--nf-primary)]",
       invalid ? "border-[var(--nf-danger)]" : "border-[var(--nf-border)]",
       className,
     )}
+    style={{
+      appearance: "none",
+      WebkitAppearance: "none",
+      MozAppearance: "none",
+      backgroundImage: SELECT_CHEVRON_BG,
+      backgroundSize: "16px",
+      backgroundPosition: "right 0.65rem center",
+      backgroundRepeat: "no-repeat",
+      ...style,
+    }}
     {...props}
   >
     {children}

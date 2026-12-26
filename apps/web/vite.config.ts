@@ -22,6 +22,7 @@ export default defineConfig({
       // Same-origin in dev, so the browser never needs a CORS preflight and
       // the dev setup matches production (CDN + API behind one hostname).
       "/api": { target: "http://127.0.0.1:8001", changeOrigin: true },
+      "/static": { target: "http://127.0.0.1:8001", changeOrigin: true },
     },
   },
   build: {

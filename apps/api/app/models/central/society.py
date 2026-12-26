@@ -64,6 +64,16 @@ class Society(UUIDPrimaryKeyMixin, TimestampMixin, CentralBase):
     out a query across every tenant database.
     """
 
+    water_auto_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    electricity_auto_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+    gas_auto_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     locked_reason: Mapped[str | None] = mapped_column(Text)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -77,6 +77,9 @@ class SocietyUpdate(BaseModel):
     contact_email: EmailStr | None = None
     contact_phone: IndianMobile | None = None
     timezone: Annotated[str | None, Field(max_length=64)] = None
+    water_auto_sync_enabled: bool | None = None
+    electricity_auto_sync_enabled: bool | None = None
+    gas_auto_sync_enabled: bool | None = None
 
 
 class SocietyLockRequest(BaseModel):
@@ -122,6 +125,9 @@ class SocietyRead(BaseModel):
     contact_phone: str
     timezone: str
     status: SocietyStatus
+    water_auto_sync_enabled: bool = False
+    electricity_auto_sync_enabled: bool = False
+    gas_auto_sync_enabled: bool = False
     total_flats: int
     locked_at: datetime | None = None
     locked_reason: str | None = None
@@ -133,6 +139,7 @@ class SocietyDetail(SocietyRead):
     subscription: SubscriptionSummary | None = None
     admin_count: int = 0
     user_count: int = 0
+    logo_url: str | None = None
 
 
 class SocietyProvisionResult(BaseModel):

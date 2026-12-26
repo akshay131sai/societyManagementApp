@@ -11,6 +11,7 @@
  */
 
 import {
+  BadgeIndianRupee,
   Blocks,
   Building,
   Building2,
@@ -27,6 +28,7 @@ import {
   Package,
   Palette,
   PawPrint,
+  Plug,
   ReceiptIndianRupee,
   ScrollText,
   Settings,
@@ -43,6 +45,7 @@ import {
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
+  BadgeIndianRupee,
   Blocks,
   Building,
   Building2,
@@ -58,6 +61,7 @@ const ICONS: Record<string, LucideIcon> = {
   Package,
   Palette,
   PawPrint,
+  Plug,
   ReceiptIndianRupee,
   ScrollText,
   Settings,
