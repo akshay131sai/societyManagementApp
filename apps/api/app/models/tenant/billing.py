@@ -85,6 +85,7 @@ class BillTemplate(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
 
+
     versions: Mapped[list[BillTemplateVersion]] = relationship(
         back_populates="template",
         lazy="noload",
@@ -129,6 +130,7 @@ class BillTemplateVersion(UUIDPrimaryKeyMixin, TenantBase):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -235,6 +237,7 @@ class BillingRun(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+
 
     template: Mapped[BillTemplate] = relationship(lazy="selectin")
     version: Mapped[BillTemplateVersion] = relationship(lazy="selectin")
@@ -442,3 +445,117 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
 
     def __repr__(self) -> str:
         return f"<Payment {self.amount} {self.status}>"
+
+
+class BillBuilderV2Formula(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
+    """A saved visual formula graph created with Bill Builder V2."""
+
+    __tablename__ = "bill_builder_v2_formulas"
+
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    selected_keys: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    nodes: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    edges: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    return_preview: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+    __table_args__ = (Index("ux_bill_builder_v2_formulas_name", func.lower(name), unique=True),)
+
+    def __repr__(self) -> str:
+        return f"<BillBuilderV2Formula {self.name}>"
+
+
+class BillBuilderV2Link(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
+    """Links a Bill Builder V2 formula to flats/buildings and a billing schedule."""
+
+    __tablename__ = "bill_builder_v2_links"
+
+    formula_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("bill_builder_v2_formulas.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    scope: Mapped[str] = mapped_column(String(20), nullable=False, server_default="ALL")
+    building_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("buildings.id", ondelete="CASCADE")
+    )
+    block_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("blocks.id", ondelete="CASCADE")
+    )
+    flat_type: Mapped[str | None] = mapped_column(String(40))
+    flat_ids: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+
+    duration_type: Mapped[str] = mapped_column(String(20), nullable=False, server_default="MONTHLY")
+    billing_day: Mapped[int | None] = mapped_column(Integer)
+    specific_date: Mapped[date | None] = mapped_column(Date)
+
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+
+class BillBuilderV2Bill(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
+    """A bill generated from a Bill Builder V2 formula."""
+
+    __tablename__ = "bill_builder_v2_bills"
+
+    bill_number: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
+    formula_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("bill_builder_v2_formulas.id", ondelete="SET NULL")
+    )
+    formula_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    link_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("bill_builder_v2_links.id", ondelete="SET NULL")
+    )
+
+    flat_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("flats.id", ondelete="CASCADE"), nullable=False
+    )
+    flat_number: Mapped[str] = mapped_column(String(40), nullable=False)
+    building_name: Mapped[str | None] = mapped_column(String(120))
+    block_name: Mapped[str | None] = mapped_column(String(120))
+
+    duration_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    billing_day: Mapped[int | None] = mapped_column(Integer)
+    specific_date: Mapped[date | None] = mapped_column(Date)
+    period_label: Mapped[str] = mapped_column(String(80), nullable=False)
+    due_date: Mapped[date | None] = mapped_column(Date)
+
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    input_snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    trace: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    total: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, server_default="0")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="GENERATED")
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+
+class BillBuilderV2Variable(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
+    """A reusable key/value constant stored separately for Bill Builder V2 formulas."""
+
+    __tablename__ = "bill_builder_v2_variables"
+
+    key: Mapped[str] = mapped_column(String(80), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(120))
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    __table_args__ = (
+        Index("ux_bill_builder_v2_variables_key", func.lower(key), unique=True),
+    )
+
+    def __repr__(self) -> str:
+        return f"<BillBuilderV2Variable {self.key}={self.value}>"
+

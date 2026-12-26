@@ -20,6 +20,10 @@ from app.models.tenant.assets import (
 )
 from app.models.tenant.audit import TenantAuditLog
 from app.models.tenant.billing import (
+    BillBuilderV2Bill,
+    BillBuilderV2Formula,
+    BillBuilderV2Link,
+    BillBuilderV2Variable,
     BillLineItem,
     BillTemplate,
     BillTemplateAssignment,

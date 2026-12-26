@@ -52,7 +52,15 @@ _SOCIETY_NAV: list[tuple[str, str, str, str, str | None]] = [
         "/app/bill-templates",
         Permission.BILLING_MANAGE_TEMPLATE,
     ),
+    (
+        "bill-builder-v2",
+        "Bill Builder V2",
+        "Blocks",
+        "/app/bill-builder-v2",
+        Permission.BILLING_MANAGE_TEMPLATE,
+    ),
     ("bills", "Bills", "ReceiptIndianRupee", "/app/bills", Permission.BILLING_READ),
+    ("bills-v2", "Bills V2", "ReceiptIndianRupee", "/app/bills-v2", Permission.BILLING_READ),
     ("payments", "Payments", "Wallet", "/app/payments", Permission.PAYMENT_READ),
     ("water", "Water", "Droplets", "/app/water", Permission.WATER_READ),
     ("electricity", "Electricity", "Zap", "/app/electricity", Permission.ELECTRICITY_READ),
@@ -79,7 +87,7 @@ _LIVE_KEYS = frozenset(
         # Phase 2
         "buildings", "flats", "residents", "family",
         # Phase 3
-        "bill-builder", "bills",
+        "bill-builder", "bill-builder-v2", "bills", "bills-v2",
         # Phase 4
         "payments", "water", "electricity", "parking", "vehicles", "pets",
         # Phase 5

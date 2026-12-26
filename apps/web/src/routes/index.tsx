@@ -64,6 +64,10 @@ const FamilyPage = React.lazy(() => import("@/features/residents/FamilyPage"));
 /* --- Billing (Phase 3) ---------------------------------------------------- */
 const TemplatesPage = React.lazy(() => import("@/features/billing/TemplatesPage"));
 const BillBuilderPage = React.lazy(() => import("@/features/billing/BillBuilderPage"));
+const BillBuilderV2Page = React.lazy(() => import("@/features/billing/BillBuilderV2Page"));
+const BillsV2Page = React.lazy(() =>
+  import("@/features/billing/BillsV2Page").then((m) => ({ default: m.BillsV2Page })),
+);
 const BillsPage = React.lazy(() => import("@/features/billing/BillsPage"));
 const PaymentsPage = React.lazy(() => import("@/features/billing/PaymentsPage"));
 
@@ -215,10 +219,26 @@ export default function AppRoutes() {
                 }
               />
               <Route
+                path="bill-builder-v2"
+                element={
+                  <RequirePermission permission="billing.manage_template">
+                    <BillBuilderV2Page />
+                  </RequirePermission>
+                }
+              />
+              <Route
                 path="bills"
                 element={
                   <RequirePermission permission="billing.read">
                     <BillsPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="bills-v2"
+                element={
+                  <RequirePermission permission="billing.read">
+                    <BillsV2Page />
                   </RequirePermission>
                 }
               />

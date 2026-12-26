@@ -45,6 +45,158 @@ class TemplateCreate(BaseModel):
         return v.strip()
 
 
+# --------------------------------------------------------------------------- #
+# Bill Builder V2 Formulas
+# --------------------------------------------------------------------------- #
+
+
+class BillBuilderV2Create(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    description: Annotated[str | None, Field(max_length=2000)] = None
+    selected_keys: list[str] = Field(default_factory=list)
+    nodes: list[dict[str, Any]] = Field(default_factory=list)
+    edges: list[dict[str, Any]] = Field(default_factory=list)
+    return_preview: dict[str, Any] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_v2_name(cls, v: str) -> str:
+        return v.strip()
+
+
+class BillBuilderV2Update(BaseModel):
+    name: Annotated[str | None, Field(min_length=1, max_length=120)] = None
+    description: Annotated[str | None, Field(max_length=2000)] = None
+    selected_keys: list[str] | None = None
+    nodes: list[dict[str, Any]] | None = None
+    edges: list[dict[str, Any]] | None = None
+    return_preview: dict[str, Any] | None = None
+    is_active: bool | None = None
+
+
+class BillBuilderV2Read(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    description: str | None = None
+    selected_keys: list[str]
+    nodes: list[dict[str, Any]]
+    edges: list[dict[str, Any]]
+    return_preview: dict[str, Any] | None = None
+    is_active: bool
+    created_by: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BillBuilderV2LinkCreate(BaseModel):
+    scope: Annotated[str, Field(pattern=r"^(ALL|BUILDING|BLOCK|FLAT_TYPE|FLAT)$")] = "ALL"
+    building_id: uuid.UUID | None = None
+    block_id: uuid.UUID | None = None
+    flat_type: Annotated[str | None, Field(max_length=40)] = None
+    flat_ids: list[uuid.UUID] = Field(default_factory=list)
+    duration_type: Annotated[str, Field(pattern=r"^(MONTHLY|HALF_YEARLY|SPECIFIC_DAY)$")] = "MONTHLY"
+    billing_day: Annotated[int | None, Field(ge=1, le=31)] = None
+    specific_date: date | None = None
+
+
+class BillBuilderV2LinkRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    formula_id: uuid.UUID
+    scope: str
+    building_id: uuid.UUID | None = None
+    block_id: uuid.UUID | None = None
+    flat_type: str | None = None
+    flat_ids: list[str] = Field(default_factory=list)
+    duration_type: str
+    billing_day: int | None = None
+    specific_date: date | None = None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+    # Enriched display names
+    building_name: str | None = None
+    block_name: str | None = None
+    flat_numbers: list[str] = Field(default_factory=list)
+
+
+class BillBuilderV2UpcomingRead(BillBuilderV2LinkRead):
+    formula_name: str
+    next_run_date: date | None = None
+    days_until: int | None = None
+
+
+class BillBuilderV2VariableCreate(BaseModel):
+    key: Annotated[str, Field(min_length=1, max_length=80)]
+    value: Annotated[str, Field(max_length=500)]
+    label: Annotated[str | None, Field(max_length=120)] = None
+    description: Annotated[str | None, Field(max_length=500)] = None
+
+    @field_validator("key")
+    @classmethod
+    def _clean_key(cls, v: str) -> str:
+        return v.strip().replace(" ", "_")
+
+
+class BillBuilderV2VariableUpdate(BaseModel):
+    value: Annotated[str | None, Field(max_length=500)] = None
+    label: Annotated[str | None, Field(max_length=120)] = None
+    description: Annotated[str | None, Field(max_length=500)] = None
+
+
+class BillBuilderV2VariableRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    key: str
+    label: str | None = None
+    value: str
+    description: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BillBuilderV2GenerateRequest(BaseModel):
+    period_label: Annotated[str | None, Field(max_length=80)] = None
+    due_date: date | None = None
+
+
+class BillBuilderV2BillItem(BaseModel):
+    key: str
+    label: str
+    value: Any = None
+    numeric_value: float | None = None
+
+
+class BillBuilderV2BillRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    bill_number: str
+    formula_id: uuid.UUID | None = None
+    formula_name: str
+    link_id: uuid.UUID | None = None
+    flat_id: uuid.UUID
+    flat_number: str
+    building_name: str | None = None
+    block_name: str | None = None
+    duration_type: str
+    billing_day: int | None = None
+    specific_date: date | None = None
+    period_label: str
+    due_date: date | None = None
+    items: list[dict[str, Any]]
+    input_snapshot: dict[str, Any] = Field(default_factory=dict)
+    trace: list[str] = Field(default_factory=list)
+    total: Decimal
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+
 class TemplateUpdate(BaseModel):
     name: Annotated[str | None, Field(min_length=2, max_length=120)] = None
     description: Annotated[str | None, Field(max_length=2000)] = None
