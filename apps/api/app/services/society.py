@@ -28,6 +28,8 @@ from app.repositories.tenant import (
     ThemeRepository,
 )
 from app.schemas.society import (
+    RoleCreate,
+    RoleUpdate,
     SocietySettingsUpdate,
     TenantUserCreate,
     TenantUserUpdate,
@@ -336,17 +338,142 @@ class RoleService:
 
     async def list_with_permissions(self) -> list[dict[str, Any]]:
         rows = await self.roles.list_with_permissions()
-        return [
-            {
-                "id": r.id,
-                "code": r.code,
-                "name": r.name,
-                "description": r.description,
-                "is_system": r.is_system,
-                "permissions": sorted(rp.permission.code for rp in r.role_permissions),
-            }
-            for r in rows
-        ]
+        return [self._to_dict(r) for r in rows]
+
+    async def create(
+        self,
+        payload: RoleCreate,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        import re
+
+        name = payload.name.strip()
+        raw_code = payload.code or re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_")
+        if not raw_code or len(raw_code) < 2:
+            raise ValidationError("Role name must contain at least 2 letters or numbers.")
+        if raw_code == Role.SUPER_ADMIN.value:
+            raise ValidationError(
+                "SUPER_ADMIN is a reserved platform role and cannot be created in a society."
+            )
+        if await self.roles.get_by_code(raw_code) is not None:
+            raise AlreadyExistsError(f"A role with code '{raw_code}' already exists.")
+
+        perm_rows = await self._resolve_permissions(payload.permissions)
+        role = await self.roles.create(
+            code=raw_code,
+            name=name,
+            description=payload.description.strip() if payload.description else None,
+            permission_ids=[p.id for p in perm_rows],
+        )
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.ROLE_CHANGED,
+            principal=principal,
+            target_type="role",
+            target_id=role.id,
+            changes={"after": {"code": raw_code, "name": name, "permissions": payload.permissions}},
+            request_id=request_id,
+        )
+        reloaded = await self.roles.get_by_id(role.id)
+        return self._to_dict(reloaded or role)
+
+    async def update(
+        self,
+        role_id: uuid.UUID,
+        payload: RoleUpdate,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        role = await self.roles.get_by_id(role_id)
+        if role is None:
+            raise NotFoundError("Role")
+        if role.is_system:
+            raise ConflictError("System roles cannot be edited.")
+
+        before = self._to_dict(role)
+        if payload.name is not None:
+            role.name = payload.name.strip()
+        if payload.description is not None:
+            role.description = payload.description.strip() or None
+        if payload.permissions is not None:
+            perm_rows = await self._resolve_permissions(payload.permissions)
+            await self.roles.set_permissions(role.id, [p.id for p in perm_rows])
+        await self.tenant.flush()
+
+        # Reload relationship so the response reflects updated permissions.
+        self.tenant.expire(role, ["role_permissions"])
+        reloaded = await self.roles.get_by_id(role.id)
+        after = self._to_dict(reloaded or role)
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.ROLE_CHANGED,
+            principal=principal,
+            target_type="role",
+            target_id=role.id,
+            changes={"before": before, "after": after},
+            request_id=request_id,
+        )
+        return after
+
+    async def delete(
+        self,
+        role_id: uuid.UUID,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> None:
+        role = await self.roles.get_by_id(role_id)
+        if role is None:
+            raise NotFoundError("Role")
+        if role.is_system:
+            raise ConflictError("System roles cannot be deleted.")
+        assigned = await self.roles.count_users(role.id)
+        if assigned > 0:
+            raise ConflictError(
+                f"Cannot delete role '{role.name}' while it is assigned to {assigned} user(s)."
+            )
+        code = role.code
+        await self.tenant.delete(role)
+        await self.tenant.flush()
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.ROLE_CHANGED,
+            principal=principal,
+            target_type="role",
+            target_id=role_id,
+            changes={"before": {"code": code, "deleted": False}, "after": {"deleted": True}},
+            request_id=request_id,
+        )
+
+    async def _resolve_permissions(self, codes: list[str]) -> list[Any]:
+        from app.models.tenant import PermissionRow
+
+        unique_codes = list(dict.fromkeys(codes))
+        if not unique_codes:
+            return []
+        rows = list(
+            await self.tenant.scalars(
+                select(PermissionRow).where(PermissionRow.code.in_(unique_codes))
+            )
+        )
+        found = {p.code for p in rows}
+        if missing := set(unique_codes) - found:
+            raise ValidationError(f"Unknown permission(s): {', '.join(sorted(missing))}")
+        return rows
+
+    @staticmethod
+    def _to_dict(r: RoleRow) -> dict[str, Any]:
+        return {
+            "id": r.id,
+            "code": r.code,
+            "name": r.name,
+            "description": r.description,
+            "is_system": r.is_system,
+            "permissions": sorted(rp.permission.code for rp in r.role_permissions),
+        }
 
 
 class SocietyDashboardService:

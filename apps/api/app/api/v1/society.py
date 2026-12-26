@@ -23,6 +23,8 @@ from app.auth.principal import Principal
 from app.core.permissions import Permission
 from app.schemas.common import Envelope, Page, PageParams, ok
 from app.schemas.society import (
+    RoleCreate,
+    RoleUpdate,
     RoleWithPermissions,
     SocietyDashboard,
     SocietySettingsRead,
@@ -301,3 +303,52 @@ async def list_roles(
     principal: Annotated[Principal, Depends(require_permission(Permission.USER_READ))],
 ) -> dict[str, Any]:
     return ok(await RoleService(tenant).list_with_permissions())
+
+
+@router.post(
+    "/roles",
+    response_model=Envelope[RoleWithPermissions],
+    status_code=201,
+    summary="Create a custom society role",
+)
+async def create_role(
+    body: RoleCreate,
+    request: Request,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.ROLE_ASSIGN))],
+) -> dict[str, Any]:
+    role = await RoleService(tenant).create(body, principal, request_id=_rid(request))
+    return ok(role, message="Role created.")
+
+
+@router.put(
+    "/roles/{role_id}",
+    response_model=Envelope[RoleWithPermissions],
+    summary="Update a custom society role",
+)
+async def update_role(
+    role_id: uuid.UUID,
+    body: RoleUpdate,
+    request: Request,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.ROLE_ASSIGN))],
+) -> dict[str, Any]:
+    role = await RoleService(tenant).update(
+        role_id, body, principal, request_id=_rid(request)
+    )
+    return ok(role, message="Role updated.")
+
+
+@router.delete(
+    "/roles/{role_id}",
+    response_model=Envelope[dict],
+    summary="Delete a custom society role",
+)
+async def delete_role(
+    role_id: uuid.UUID,
+    request: Request,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.ROLE_ASSIGN))],
+) -> dict[str, Any]:
+    await RoleService(tenant).delete(role_id, principal, request_id=_rid(request))
+    return ok({"deleted": True}, message="Role deleted.")

@@ -8,6 +8,8 @@ import {
   NFInput,
   NFStatusBadge,
 } from "@/components/nestflow/primitives";
+import { ApiError, api } from "@/services/api";
+import type { Role } from "@/types";
 
 export interface ScreenPermission {
   key: string;
@@ -41,7 +43,7 @@ export const SCREEN_PERMISSIONS: ScreenPermission[] = [
   { key: "society.settings.manage", label: "Society Settings", group: "Administration" },
 ];
 
-export interface CustomRole {
+interface LegacyCustomRole {
   code: string;
   name: string;
   description: string;
@@ -50,7 +52,7 @@ export interface CustomRole {
 
 const STORAGE_KEY = "nf.society.custom_roles";
 
-export function readCustomRoles(): CustomRole[] {
+function readLegacyCustomRoles(): LegacyCustomRole[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
@@ -61,12 +63,50 @@ export function readCustomRoles(): CustomRole[] {
   }
 }
 
-function saveCustomRoles(roles: CustomRole[]) {
+function clearLegacyCustomRoles() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(roles));
+    localStorage.removeItem(STORAGE_KEY);
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * One-time migration for custom roles created when RolesDialog stored them only
+ * in localStorage. Any role missing from the server is created via POST /roles.
+ */
+export async function syncLegacyCustomRoles(existingRoles: Role[]): Promise<Role[]> {
+  const legacy = readLegacyCustomRoles();
+  if (legacy.length === 0) return existingRoles;
+
+  const existingCodes = new Set(existingRoles.map((r) => r.code));
+  let createdAny = false;
+  let allResolved = true;
+
+  for (const lr of legacy) {
+    if (!lr?.code || existingCodes.has(lr.code)) continue;
+    try {
+      await api.post<Role>("/roles", {
+        code: lr.code,
+        name: lr.name || lr.code,
+        description: lr.description || null,
+        permissions: Array.isArray(lr.permissions) ? lr.permissions : [],
+      });
+      createdAny = true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        // Already exists on the server.
+      } else {
+        allResolved = false;
+      }
+    }
+  }
+
+  if (allResolved) {
+    clearLegacyCustomRoles();
+  }
+  if (!createdAny) return existingRoles;
+  return api.get<Role[]>("/roles");
 }
 
 function toRoleCode(name: string): string {
@@ -79,38 +119,42 @@ function toRoleCode(name: string): string {
 
 export default function RolesDialog({
   open,
+  roles,
   onClose,
   onChanged,
 }: {
   open: boolean;
+  roles: Role[];
   onClose: () => void;
-  onChanged: (roles: CustomRole[]) => void;
+  onChanged: (roles: Role[]) => void;
 }) {
-  const [roles, setRoles] = React.useState<CustomRole[]>(() => readCustomRoles());
-  const [editingCode, setEditingCode] = React.useState<string | null>(null);
+  const [editingRole, setEditingRole] = React.useState<Role | null>(null);
   const [name, setName] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [perms, setPerms] = React.useState<string[]>([]);
+  const [saving, setSaving] = React.useState(false);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+
+  const customRoles = React.useMemo(() => roles.filter((r) => !r.is_system), [roles]);
 
   React.useEffect(() => {
     if (!open) return;
-    setRoles(readCustomRoles());
     resetForm();
   }, [open]);
 
   function resetForm() {
-    setEditingCode(null);
+    setEditingRole(null);
     setName("");
     setDescription("");
     setPerms([]);
     setError(null);
   }
 
-  function startEdit(r: CustomRole) {
-    setEditingCode(r.code);
+  function startEdit(r: Role) {
+    setEditingRole(r);
     setName(r.name);
-    setDescription(r.description);
+    setDescription(r.description ?? "");
     setPerms(r.permissions);
     setError(null);
   }
@@ -121,7 +165,7 @@ export default function RolesDialog({
     );
   }
 
-  function handleSave(e: React.FormEvent) {
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
 
@@ -130,39 +174,50 @@ export default function RolesDialog({
       setError("Enter a role name.");
       return;
     }
-    const code = editingCode ?? toRoleCode(cleanedName);
-    if (!code) {
-      setError("Role name must contain letters or numbers.");
-      return;
+
+    setSaving(true);
+    try {
+      if (editingRole) {
+        const updated = await api.put<Role>(`/roles/${editingRole.id}`, {
+          name: cleanedName,
+          description: description.trim() || null,
+          permissions: perms,
+        });
+        onChanged(roles.map((r) => (r.id === updated.id ? updated : r)));
+      } else {
+        const code = toRoleCode(cleanedName);
+        if (!code || code.length < 2) {
+          setError("Role name must contain at least 2 letters or numbers.");
+          return;
+        }
+        const created = await api.post<Role>("/roles", {
+          code,
+          name: cleanedName,
+          description: description.trim() || null,
+          permissions: perms,
+        });
+        onChanged([...roles, created].sort((a, b) => a.code.localeCompare(b.code)));
+      }
+      resetForm();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save this role.");
+    } finally {
+      setSaving(false);
     }
-    if (!editingCode && roles.some((r) => r.code === code)) {
-      setError(`A role with code "${code}" already exists.`);
-      return;
-    }
-
-    const updated: CustomRole = {
-      code,
-      name: cleanedName,
-      description: description.trim(),
-      permissions: perms,
-    };
-
-    const next = editingCode
-      ? roles.map((r) => (r.code === editingCode ? updated : r))
-      : [...roles, updated];
-
-    setRoles(next);
-    saveCustomRoles(next);
-    onChanged(next);
-    resetForm();
   }
 
-  function handleDelete(code: string) {
-    const next = roles.filter((r) => r.code !== code);
-    setRoles(next);
-    saveCustomRoles(next);
-    onChanged(next);
-    if (editingCode === code) resetForm();
+  async function handleDelete(role: Role) {
+    setError(null);
+    setDeletingId(role.id);
+    try {
+      await api.delete(`/roles/${role.id}`);
+      onChanged(roles.filter((r) => r.id !== role.id));
+      if (editingRole?.id === role.id) resetForm();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete this role.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   const groups = Array.from(new Set(SCREEN_PERMISSIONS.map((p) => p.group)));
@@ -172,18 +227,21 @@ export default function RolesDialog({
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title="Roles & Screen Permissions"
-      description="Create custom roles and choose which screens/modules members with that role can access. Roles configured here appear in the Add member dropdown."
+      description="Create custom roles and choose which screens/modules members with that role can access. Roles configured here are saved to the society and appear in the Add member dropdown."
       size="lg"
     >
       <div className="space-y-6">
         {/* Form */}
-        <form onSubmit={handleSave} className="space-y-4 rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-text)]/[0.03] p-4">
+        <form
+          onSubmit={handleSave}
+          className="space-y-4 rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-text)]/[0.03] p-4"
+        >
           <div className="flex items-center justify-between gap-2">
             <h3 className="inline-flex items-center gap-2 text-sm font-medium text-[var(--nf-text)]">
               <Shield className="size-4 text-[var(--nf-primary)]" aria-hidden />
-              {editingCode ? `Edit role: ${editingCode}` : "Create new role"}
+              {editingRole ? `Edit role: ${editingRole.code}` : "Create new role"}
             </h3>
-            {editingCode && (
+            {editingRole && (
               <NFButton type="button" variant="ghost" size="sm" onClick={resetForm}>
                 Cancel edit
               </NFButton>
@@ -272,9 +330,9 @@ export default function RolesDialog({
           </div>
 
           <div className="flex justify-end">
-            <NFButton type="submit" size="sm">
-              {editingCode ? <CheckSquare className="size-4" /> : <Plus className="size-4" />}
-              {editingCode ? "Save role" : "Add role"}
+            <NFButton type="submit" size="sm" loading={saving}>
+              {editingRole ? <CheckSquare className="size-4" /> : <Plus className="size-4" />}
+              {editingRole ? "Save role" : "Add role"}
             </NFButton>
           </div>
         </form>
@@ -282,17 +340,17 @@ export default function RolesDialog({
         {/* Saved custom roles */}
         <div>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nf-text-muted)]">
-            Configured custom roles ({roles.length})
+            Configured custom roles ({customRoles.length})
           </h3>
-          {roles.length === 0 ? (
+          {customRoles.length === 0 ? (
             <p className="rounded-[var(--nf-radius-sm)] border border-dashed border-[var(--nf-border)] py-6 text-center text-xs text-[var(--nf-text-muted)]">
               No custom roles yet. Create one above to make it available in the Add member dropdown.
             </p>
           ) : (
             <ul className="divide-y divide-[var(--nf-border)] rounded-[var(--nf-radius-sm)] border border-[var(--nf-border)]">
-              {roles.map((r) => (
+              {customRoles.map((r) => (
                 <li
-                  key={r.code}
+                  key={r.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                 >
                   <div className="min-w-0">
@@ -315,6 +373,7 @@ export default function RolesDialog({
                       size="icon-sm"
                       aria-label={`Edit ${r.name}`}
                       onClick={() => startEdit(r)}
+                      disabled={deletingId === r.id}
                     >
                       <Pencil className="size-4" />
                     </NFButton>
@@ -323,7 +382,8 @@ export default function RolesDialog({
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Delete ${r.name}`}
-                      onClick={() => handleDelete(r.code)}
+                      onClick={() => handleDelete(r)}
+                      disabled={deletingId === r.id}
                       className="text-[var(--nf-danger)] hover:bg-[var(--nf-danger-subtle)]"
                     >
                       <Trash2 className="size-4" />

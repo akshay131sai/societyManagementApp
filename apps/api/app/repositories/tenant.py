@@ -125,8 +125,58 @@ class RoleRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def get_by_id(self, role_id: uuid.UUID) -> RoleRow | None:
+        return await self.session.scalar(
+            select(RoleRow)
+            .where(RoleRow.id == role_id)
+            .options(
+                selectinload(RoleRow.role_permissions).selectinload(RolePermission.permission)
+            )
+        )
+
     async def get_by_code(self, code: str) -> RoleRow | None:
         return await self.session.scalar(select(RoleRow).where(RoleRow.code == code))
+
+    async def create(
+        self,
+        *,
+        code: str,
+        name: str,
+        description: str | None,
+        permission_ids: Sequence[uuid.UUID],
+    ) -> RoleRow:
+        role = RoleRow(
+            code=code,
+            name=name,
+            description=description,
+            is_system=False,
+        )
+        self.session.add(role)
+        await self.session.flush()
+        for perm_id in permission_ids:
+            self.session.add(RolePermission(role_id=role.id, permission_id=perm_id))
+        await self.session.flush()
+        return role
+
+    async def set_permissions(
+        self, role_id: uuid.UUID, permission_ids: Sequence[uuid.UUID]
+    ) -> None:
+        await self.session.execute(
+            delete(RolePermission).where(RolePermission.role_id == role_id)
+        )
+        for perm_id in permission_ids:
+            self.session.add(RolePermission(role_id=role_id, permission_id=perm_id))
+        await self.session.flush()
+
+    async def count_users(self, role_id: uuid.UUID) -> int:
+        return int(
+            await self.session.scalar(
+                select(func.count())
+                .select_from(UserRole)
+                .where(UserRole.role_id == role_id)
+            )
+            or 0
+        )
 
     async def list(self) -> Sequence[RoleRow]:
         rows = await self.session.scalars(select(RoleRow).order_by(RoleRow.code))

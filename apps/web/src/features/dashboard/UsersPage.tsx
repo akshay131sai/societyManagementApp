@@ -1,7 +1,7 @@
 import { Plus, Shield, Users } from "lucide-react";
 import * as React from "react";
 import { Controller, useForm } from "react-hook-form";
-import Select from "react-select";
+import Select, { type StylesConfig } from "react-select";
 
 import {
   NFDataTable,
@@ -18,7 +18,6 @@ import {
   NFField,
   NFInput,
   NFPageHeader,
-  NFSelect,
   NFStatusBadge,
 } from "@/components/nestflow/primitives";
 import { ApiError, api, type Page } from "@/services/api";
@@ -27,7 +26,7 @@ import type { Role, TenantUser } from "@/types";
 import { formatDate, formatPhone } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
 
-import RolesDialog, { readCustomRoles, type CustomRole } from "./RolesDialog";
+import RolesDialog, { syncLegacyCustomRoles } from "./RolesDialog";
 
 interface CreateForm {
   email: string;
@@ -36,6 +35,45 @@ interface CreateForm {
   role_code: string;
 }
 
+interface RoleOption {
+  value: string;
+  label: string;
+}
+
+const roleSelectStyles: StylesConfig<RoleOption, false> = {
+  menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+  control: (base, state) => ({
+    ...base,
+    minHeight: "40px",
+    borderRadius: "var(--nf-radius-sm)",
+    borderColor: state.isFocused ? "var(--nf-primary)" : "var(--nf-border)",
+    boxShadow: state.isFocused ? "0 0 0 1px var(--nf-primary)" : "none",
+    backgroundColor: "var(--nf-surface)",
+    fontSize: "0.875rem",
+    "&:hover": { borderColor: "var(--nf-border-strong)" },
+  }),
+  option: (base, state) => ({
+    ...base,
+    fontSize: "0.875rem",
+    backgroundColor: state.isSelected
+      ? "var(--nf-primary)"
+      : state.isFocused
+        ? "var(--nf-primary-subtle)"
+        : "var(--nf-surface)",
+    color: state.isSelected ? "var(--nf-primary-foreground)" : "var(--nf-text)",
+  }),
+  menu: (base) => ({
+    ...base,
+    borderRadius: "var(--nf-radius-sm)",
+    border: "1px solid var(--nf-border)",
+    backgroundColor: "var(--nf-surface)",
+    boxShadow: "var(--nf-shadow-md)",
+  }),
+  singleValue: (base) => ({ ...base, color: "var(--nf-text)" }),
+  input: (base) => ({ ...base, color: "var(--nf-text)" }),
+  placeholder: (base) => ({ ...base, color: "var(--nf-text-muted)" }),
+};
+
 export default function UsersPage() {
   const principal = useAppSelector((s) => s.auth.principal);
   const canCreate = hasPermission(principal, "user.create");
@@ -43,7 +81,6 @@ export default function UsersPage() {
 
   const [data, setData] = React.useState<Page<TenantUser> | null>(null);
   const [roles, setRoles] = React.useState<Role[]>([]);
-  const [customRoles, setCustomRoles] = React.useState<CustomRole[]>(() => readCustomRoles());
   const [rolesOpen, setRolesOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [page, setPage] = React.useState(1);
@@ -64,7 +101,11 @@ export default function UsersPage() {
 
   React.useEffect(() => {
     if (canAssignRoles || canCreate) {
-      api.get<Role[]>("/roles").then(setRoles).catch(() => setRoles([]));
+      api
+        .get<Role[]>("/roles")
+        .then((fetched) => (canAssignRoles ? syncLegacyCustomRoles(fetched) : fetched))
+        .then(setRoles)
+        .catch(() => setRoles([]));
     }
   }, [canAssignRoles, canCreate]);
 
@@ -109,6 +150,15 @@ export default function UsersPage() {
       setFormError(e instanceof ApiError ? e.message : "Could not create this user.");
     }
   });
+
+  const roleOptions = React.useMemo<RoleOption[]>(
+    () =>
+      roles.map((r) => ({
+        value: r.code,
+        label: r.is_system ? r.name : `${r.name} (Custom)`,
+      })),
+    [roles],
+  );
 
   const columns: Column<TenantUser>[] = [
     {
@@ -187,29 +237,23 @@ export default function UsersPage() {
       <NFCard>
         <div className="flex flex-wrap items-center gap-3 border-b border-[var(--nf-border)] p-4">
           <NFSearch value={q} onChange={setQ} placeholder="Search by name or email…" />
-          <NFSelect
-            value={roleFilter}
-            onChange={(e) => {
-              setRoleFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Filter by role"
-            className="sm:w-56"
-          >
-            <option value="">All roles</option>
-            {roles.map((r) => (
-              <option key={r.code} value={r.code}>
-                {r.name}
-              </option>
-            ))}
-            {customRoles
-              .filter((cr) => !roles.some((r) => r.code === cr.code))
-              .map((cr) => (
-                <option key={cr.code} value={cr.code}>
-                  {cr.name}
-                </option>
-              ))}
-          </NFSelect>
+          <div className="w-full sm:w-64">
+            <Select<RoleOption, false>
+              inputId="role_filter"
+              aria-label="Filter by role"
+              isSearchable
+              isClearable
+              placeholder="All roles — search…"
+              options={roleOptions}
+              value={roleOptions.find((o) => o.value === roleFilter) ?? null}
+              onChange={(opt) => {
+                setRoleFilter(opt?.value ?? "");
+                setPage(1);
+              }}
+              menuPortalTarget={typeof document !== "undefined" ? document.body : null}
+              styles={roleSelectStyles}
+            />
+          </div>
         </div>
 
         <NFDataTable
@@ -322,57 +366,21 @@ export default function UsersPage() {
               control={control}
               rules={{ required: true }}
               render={({ field }) => {
-                const options = customRoles.map((cr) => ({
-                  value: cr.code,
-                  label: cr.name,
-                }));
-                const selected = options.find((o) => o.value === field.value) ?? null;
+                const selected = roleOptions.find((o) => o.value === field.value) ?? null;
                 return (
-                  <Select
+                  <Select<RoleOption, false>
                     inputId="role_code"
                     isSearchable
                     placeholder={
-                      options.length === 0
+                      roleOptions.length === 0
                         ? "No saved roles yet — add one in Manage roles"
-                        : "Select or search a saved role…"
+                        : "Select or search a role…"
                     }
-                    options={options}
+                    options={roleOptions}
                     value={selected}
                     onChange={(opt) => field.onChange(opt?.value ?? "")}
                     menuPortalTarget={typeof document !== "undefined" ? document.body : null}
-                    styles={{
-                      menuPortal: (base) => ({ ...base, zIndex: 9999 }),
-                      control: (base, state) => ({
-                        ...base,
-                        minHeight: "40px",
-                        borderRadius: "var(--nf-radius-sm)",
-                        borderColor: state.isFocused ? "var(--nf-primary)" : "var(--nf-border)",
-                        boxShadow: state.isFocused ? "0 0 0 1px var(--nf-primary)" : "none",
-                        backgroundColor: "var(--nf-surface)",
-                        fontSize: "0.875rem",
-                        "&:hover": { borderColor: "var(--nf-border-strong)" },
-                      }),
-                      option: (base, state) => ({
-                        ...base,
-                        fontSize: "0.875rem",
-                        backgroundColor: state.isSelected
-                          ? "var(--nf-primary)"
-                          : state.isFocused
-                            ? "var(--nf-primary-subtle)"
-                            : "var(--nf-surface)",
-                        color: state.isSelected ? "var(--nf-primary-foreground)" : "var(--nf-text)",
-                      }),
-                      menu: (base) => ({
-                        ...base,
-                        borderRadius: "var(--nf-radius-sm)",
-                        border: "1px solid var(--nf-border)",
-                        backgroundColor: "var(--nf-surface)",
-                        boxShadow: "var(--nf-shadow-md)",
-                      }),
-                      singleValue: (base) => ({ ...base, color: "var(--nf-text)" }),
-                      input: (base) => ({ ...base, color: "var(--nf-text)" }),
-                      placeholder: (base) => ({ ...base, color: "var(--nf-text-muted)" }),
-                    }}
+                    styles={roleSelectStyles}
                   />
                 );
               }}
@@ -382,8 +390,9 @@ export default function UsersPage() {
       </NFDialog>
       <RolesDialog
         open={rolesOpen}
+        roles={roles}
         onClose={() => setRolesOpen(false)}
-        onChanged={setCustomRoles}
+        onChanged={setRoles}
       />
     </>
   );

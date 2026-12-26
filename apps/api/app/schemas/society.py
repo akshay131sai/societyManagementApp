@@ -92,6 +92,21 @@ class RoleWithPermissions(RoleRead):
     permissions: list[str] = []
 
 
+class RoleCreate(BaseModel):
+    code: Annotated[
+        str | None, Field(min_length=2, max_length=50, pattern=r"^[A-Z0-9_]+$")
+    ] = None
+    name: Annotated[str, Field(min_length=2, max_length=100)]
+    description: Annotated[str | None, Field(max_length=500)] = None
+    permissions: list[str] = []
+
+
+class RoleUpdate(BaseModel):
+    name: Annotated[str | None, Field(min_length=2, max_length=100)] = None
+    description: Annotated[str | None, Field(max_length=500)] = None
+    permissions: list[str] | None = None
+
+
 class TenantUserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
