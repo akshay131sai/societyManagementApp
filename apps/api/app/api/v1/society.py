@@ -138,8 +138,12 @@ async def update_settings(
 async def get_theme(
     context: ContextDep,
     tenant: TenantSession,
-    principal: Annotated[Principal, Depends(require_permission(Permission.THEME_READ))],
+    principal: SocietyMember,
 ) -> dict[str, Any]:
+    if not principal.has_any(Permission.THEME_READ, Permission.THEME_UPDATE):
+        from app.core.errors import ResourceForbiddenError
+
+        raise ResourceForbiddenError("You do not have permission to perform this action.")
     theme = await ThemeService(tenant).get()
     payload = ThemeRead.model_validate(theme).model_dump()
     payload["society_name"] = context.society.name if context.society else None
@@ -240,7 +244,34 @@ async def create_user(
     else:
         existing.tenant_user_id = user["id"]
 
-    return ok(user, message="User created.")
+    # Send password-setup / invite email (best-effort via configured SMTP).
+    from app.models.central import Society
+    from app.services.email import (
+        create_password_setup_token,
+        load_smtp_config,
+        send_member_invite_email,
+    )
+
+    society = await central.get(Society, principal.society_id) if principal.society_id else None
+    society_name = society.name if society is not None else "your society"
+    invite_token = create_password_setup_token(
+        email=str(body.email),
+        society_id=str(principal.society_id) if principal.society_id else None,
+    )
+    frontend_url = load_smtp_config()["frontend_url"]
+    setup_url = f"{frontend_url}/set-password?token={invite_token}"
+    invite_sent = await send_member_invite_email(
+        to_email=str(body.email),
+        display_name=body.full_name,
+        society_name=society_name,
+        setup_url=setup_url,
+    )
+    msg = (
+        "User created and password setup email sent."
+        if invite_sent
+        else "User created. SMTP is not configured/enabled, so no email was sent."
+    )
+    return ok(user, message=msg)
 
 
 @router.get("/users/{user_id}", response_model=Envelope[TenantUserRead], summary="User detail")
@@ -284,15 +315,117 @@ async def set_user_roles(
     return ok(user, message="Roles updated.")
 
 
-@router.delete("/users/{user_id}", response_model=Envelope[dict], summary="Deactivate a user")
-async def deactivate_user(
+@router.delete("/users/{user_id}", response_model=Envelope[dict], summary="Delete a user")
+async def delete_user(
     user_id: uuid.UUID,
     request: Request,
     tenant: TenantSession,
+    central: CentralSession,
     principal: Annotated[Principal, Depends(require_permission(Permission.USER_DELETE))],
 ) -> dict[str, Any]:
-    await TenantUserService(tenant).deactivate(user_id, principal, request_id=_rid(request))
-    return ok({"deactivated": True}, message="User deactivated.")
+    from app.repositories.central import PlatformUserRepository
+
+    deleted = await TenantUserService(tenant).delete(
+        user_id, principal, request_id=_rid(request)
+    )
+    if principal.society_id is not None:
+        repo = PlatformUserRepository(central)
+        central_user = await repo.get_by_email_in_society(deleted["email"], principal.society_id)
+        if central_user is not None and not central_user.is_super_admin:
+            await central.delete(central_user)
+            await central.flush()
+    return ok({"deleted": True}, message="User deleted.")
+
+
+from pydantic import BaseModel as _BaseModel, Field as _Field
+
+
+class AdminResetPasswordRequest(_BaseModel):
+    password: Annotated[str | None, _Field(min_length=8, max_length=128)] = None
+    send_email: bool = False
+
+
+@router.post(
+    "/users/{user_id}/reset-password",
+    response_model=Envelope[dict[str, Any]],
+    summary="Admin reset a member's password or send a reset link email",
+)
+async def reset_user_password(
+    user_id: uuid.UUID,
+    body: AdminResetPasswordRequest,
+    tenant: TenantSession,
+    central: CentralSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.USER_UPDATE))],
+) -> dict[str, Any]:
+    import base64
+    import hashlib
+    import os
+    from datetime import datetime, timezone
+
+    from app.core.errors import NotFoundError, ValidationError
+    from app.models.central import Society
+    from app.repositories.central import PlatformUserRepository
+    from app.services.email import (
+        create_password_setup_token,
+        load_smtp_config,
+        send_member_invite_email,
+    )
+
+    user = await TenantUserService(tenant).get(user_id)
+    email = str(user["email"]).lower()
+    repo = PlatformUserRepository(central)
+    central_user = (
+        await repo.get_by_email_in_society(email, principal.society_id)
+        if principal.society_id is not None
+        else None
+    )
+    if central_user is None:
+        raise NotFoundError("Account")
+
+    if body.password:
+        salt = os.urandom(16)
+        derived = hashlib.scrypt(body.password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+        central_user.password_hash = (
+            f"scrypt$16384$8$1${base64.b64encode(salt).decode()}"
+            f"${base64.b64encode(derived).decode()}"
+        )
+        central_user.password_changed_at = datetime.now(timezone.utc)
+        await central.flush()
+        return ok(
+            {"email": email, "password_reset": True, "email_sent": False, "setup_url": None},
+            message="Password updated.",
+        )
+
+    if not body.send_email:
+        raise ValidationError("Enter a new password or choose to send a reset link email.")
+
+    society = await central.get(Society, principal.society_id) if principal.society_id else None
+    society_name = society.name if society is not None else "your society"
+    token = create_password_setup_token(
+        email=email,
+        society_id=str(principal.society_id) if principal.society_id else None,
+    )
+    frontend_url = load_smtp_config()["frontend_url"]
+    setup_url = f"{frontend_url}/set-password?token={token}"
+    email_sent = await send_member_invite_email(
+        to_email=email,
+        display_name=str(user["full_name"]),
+        society_name=society_name,
+        setup_url=setup_url,
+    )
+    return ok(
+        {
+            "email": email,
+            "password_reset": False,
+            "email_sent": email_sent,
+            "setup_url": setup_url,
+        },
+        message=(
+            "Password reset email sent."
+            if email_sent
+            else "SMTP is not configured/enabled. Copy the reset link below to share manually."
+        ),
+    )
 
 
 @router.get(

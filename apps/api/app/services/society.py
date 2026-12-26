@@ -299,6 +299,36 @@ class TenantUserService:
             request_id=request_id,
         )
 
+    async def delete(
+        self, user_id: uuid.UUID, principal: Principal, *, request_id: str | None = None
+    ) -> dict[str, str]:
+        """Permanently delete a tenant user and their role assignments."""
+        from sqlalchemy import delete as sa_delete
+
+        from app.models.tenant import UserRole
+
+        user = await self.users.get_by_id(user_id)
+        if user is None:
+            raise NotFoundError("User")
+        if user.id == principal.tenant_user_id:
+            raise ConflictError("You cannot delete your own account.")
+
+        email = user.email
+        full_name = user.full_name
+        await self.tenant.execute(sa_delete(UserRole).where(UserRole.user_id == user.id))
+        await self.tenant.delete(user)
+        await self.tenant.flush()
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.USER_DISABLED,
+            principal=principal,
+            target_type="user",
+            target_id=user_id,
+            changes={"deleted": {"email": email, "full_name": full_name}},
+            request_id=request_id,
+        )
+        return {"id": str(user_id), "email": email}
+
     async def _resolve_roles(self, codes: list[str]) -> list[RoleRow]:
         # Checked first so a privilege-escalation attempt reports the real
         # reason rather than the generic "unknown role" (SUPER_ADMIN is

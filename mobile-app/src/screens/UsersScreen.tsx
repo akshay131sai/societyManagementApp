@@ -12,10 +12,13 @@ import {
 } from "react-native";
 
 import { api } from "../services/api";
-import { COLORS, formatRole } from "../theme";
+import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
+import { formatRole } from "../theme";
 import type { Page, Role, TenantUser } from "../types";
 
 export function UsersScreen() {
+  const { theme } = useAppTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const [tab, setTab] = useState<"users" | "roles">("users");
   const [users, setUsers] = useState<TenantUser[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -95,17 +98,22 @@ export function UsersScreen() {
           style={styles.flex}
           contentContainerStyle={styles.content}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void load(true)}
+              colors={[theme.primary]}
+              tintColor={theme.primary}
+            />
           }
         >
           <View style={styles.searchRow}>
-            <Ionicons name="search-outline" size={16} color={COLORS.textMuted} />
+            <Ionicons name="search-outline" size={16} color={theme.textMuted} />
             <TextInput
               style={styles.searchInput}
               value={search}
               onChangeText={setSearch}
               placeholder="Search name, email, phone…"
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor={theme.textMuted}
             />
           </View>
 
@@ -131,10 +139,10 @@ export function UsersScreen() {
           </ScrollView>
 
           {loading ? (
-            <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 32 }} />
+            <ActivityIndicator size="large" color={theme.primary} style={{ marginTop: 32 }} />
           ) : filteredUsers.length === 0 ? (
             <View style={styles.empty}>
-              <Ionicons name="people-outline" size={32} color={COLORS.textMuted} />
+              <Ionicons name="people-outline" size={32} color={theme.textMuted} />
               <Text style={styles.emptyText}>No users found.</Text>
             </View>
           ) : (
@@ -156,15 +164,15 @@ export function UsersScreen() {
                       styles.statusBadge,
                       {
                         backgroundColor: user.is_active
-                          ? COLORS.successSubtle
-                          : COLORS.dangerSubtle,
+                          ? theme.successSubtle
+                          : theme.dangerSubtle,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.statusText,
-                        { color: user.is_active ? COLORS.success : COLORS.danger },
+                        { color: user.is_active ? theme.success : theme.danger },
                       ]}
                     >
                       {user.is_active ? "Active" : "Inactive"}
@@ -188,22 +196,27 @@ export function UsersScreen() {
           style={styles.flex}
           contentContainerStyle={styles.content}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => void load(true)}
+              colors={[theme.primary]}
+              tintColor={theme.primary}
+            />
           }
         >
           {loading ? (
-            <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 32 }} />
+            <ActivityIndicator size="large" color={theme.primary} style={{ marginTop: 32 }} />
           ) : roles.length === 0 ? (
             <View style={styles.empty}>
-              <Ionicons name="shield-outline" size={32} color={COLORS.textMuted} />
+              <Ionicons name="shield-outline" size={32} color={theme.textMuted} />
               <Text style={styles.emptyText}>No roles available.</Text>
             </View>
           ) : (
             roles.map((role) => (
               <View key={role.id} style={styles.card}>
                 <View style={styles.cardHeader}>
-                  <View style={[styles.avatar, { backgroundColor: COLORS.purpleSubtle }]}>
-                    <Ionicons name="shield-checkmark" size={18} color={COLORS.purple} />
+                  <View style={[styles.avatar, { backgroundColor: theme.purpleSubtle }]}>
+                    <Ionicons name="shield-checkmark" size={18} color={theme.purple} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.name}>{role.name || formatRole(role.code)}</Text>
@@ -215,9 +228,7 @@ export function UsersScreen() {
                     </View>
                   ) : null}
                 </View>
-                {role.description ? (
-                  <Text style={styles.roleDesc}>{role.description}</Text>
-                ) : null}
+                {role.description ? <Text style={styles.roleDesc}>{role.description}</Text> : null}
                 {typeof role.permission_count === "number" || role.permissions ? (
                   <Text style={[styles.meta, { marginTop: 6 }]}>
                     {role.permission_count ?? role.permissions?.length ?? 0} permission(s)
@@ -232,93 +243,94 @@ export function UsersScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: 16, paddingBottom: 32 },
-  segmentWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    backgroundColor: COLORS.background,
-  },
-  segment: {
-    flexDirection: "row",
-    backgroundColor: COLORS.surface,
-    borderRadius: 10,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    alignItems: "center",
-    borderRadius: 8,
-  },
-  segmentBtnActive: { backgroundColor: COLORS.primary },
-  segmentText: { fontSize: 13, fontWeight: "600", color: COLORS.textMuted },
-  segmentTextActive: { color: "#FFFFFF" },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: COLORS.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 12,
-    height: 42,
-    marginBottom: 10,
-  },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.text },
-  chipRow: { gap: 8, paddingBottom: 12 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  chipActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primarySubtle,
-  },
-  chipText: { fontSize: 12, color: COLORS.textMuted, fontWeight: "500" },
-  chipTextActive: { color: COLORS.primary, fontWeight: "700" },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 10,
-  },
-  cardHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.primarySubtle,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { fontSize: 16, fontWeight: "700", color: COLORS.primary },
-  name: { fontSize: 14, fontWeight: "700", color: COLORS.text },
-  email: { fontSize: 12, color: COLORS.textMuted, marginTop: 1 },
-  meta: { fontSize: 11, color: COLORS.textMuted, marginTop: 1 },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  statusText: { fontSize: 11, fontWeight: "700" },
-  badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
-  roleTag: {
-    backgroundColor: COLORS.surfaceAlt,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  roleTagText: { fontSize: 11, fontWeight: "600", color: COLORS.text },
-  roleDesc: { fontSize: 12, color: COLORS.textMuted, marginTop: 8, lineHeight: 17 },
-  empty: { alignItems: "center", paddingVertical: 48, gap: 8 },
-  emptyText: { fontSize: 13, color: COLORS.textMuted },
-});
+const makeStyles = (theme: ResolvedTheme) =>
+  StyleSheet.create({
+    flex: { flex: 1, backgroundColor: theme.background },
+    content: { padding: 16, paddingBottom: 32 },
+    segmentWrap: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      backgroundColor: theme.background,
+    },
+    segment: {
+      flexDirection: "row",
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(8, theme.radius - 4),
+      padding: 3,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    segmentBtn: {
+      flex: 1,
+      paddingVertical: 8,
+      alignItems: "center",
+      borderRadius: Math.max(6, theme.radius - 6),
+    },
+    segmentBtnActive: { backgroundColor: theme.primary },
+    segmentText: { fontSize: 13, fontWeight: "600", color: theme.textMuted },
+    segmentTextActive: { color: theme.primaryForeground },
+    searchRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(8, theme.radius - 4),
+      borderWidth: 1,
+      borderColor: theme.border,
+      paddingHorizontal: 12,
+      height: 42,
+      marginBottom: 10,
+    },
+    searchInput: { flex: 1, fontSize: 13, color: theme.text },
+    chipRow: { gap: 8, paddingBottom: 12 },
+    chip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.border,
+      backgroundColor: theme.surface,
+    },
+    chipActive: {
+      borderColor: theme.primary,
+      backgroundColor: theme.primarySubtle,
+    },
+    chipText: { fontSize: 12, color: theme.textMuted, fontWeight: "500" },
+    chipTextActive: { color: theme.primary, fontWeight: "700" },
+    card: {
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(10, theme.radius),
+      padding: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 10,
+    },
+    cardHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+    avatar: {
+      width: 38,
+      height: 38,
+      borderRadius: Math.max(8, theme.radius - 2),
+      backgroundColor: theme.primarySubtle,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    avatarText: { fontSize: 16, fontWeight: "700", color: theme.primary },
+    name: { fontSize: 14, fontWeight: "700", color: theme.text },
+    email: { fontSize: 12, color: theme.textMuted, marginTop: 1 },
+    meta: { fontSize: 11, color: theme.textMuted, marginTop: 1 },
+    statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+    statusText: { fontSize: 11, fontWeight: "700" },
+    badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
+    roleTag: {
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+    },
+    roleTagText: { fontSize: 11, fontWeight: "600", color: theme.text },
+    roleDesc: { fontSize: 12, color: theme.textMuted, marginTop: 8, lineHeight: 17 },
+    empty: { alignItems: "center", paddingVertical: 48, gap: 8 },
+    emptyText: { fontSize: 13, color: theme.textMuted },
+  });

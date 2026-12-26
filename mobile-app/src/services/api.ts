@@ -61,7 +61,7 @@ export function getSessionEmail(): string | null {
 export async function apiRequest<T>(
   path: string,
   options?: {
-    method?: "GET" | "POST" | "PATCH" | "DELETE";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     params?: Record<string, string | number | undefined | null>;
     body?: unknown;
     tokenOverride?: string;
@@ -124,4 +124,10 @@ export const api = {
   ) => apiRequest<T>(path, { method: "GET", params, tokenOverride }),
   post: <T,>(path: string, body?: unknown, tokenOverride?: string) =>
     apiRequest<T>(path, { method: "POST", body, tokenOverride }),
+  put: <T,>(path: string, body?: unknown, tokenOverride?: string) =>
+    apiRequest<T>(path, { method: "PUT", body, tokenOverride }),
+  patch: <T,>(path: string, body?: unknown, tokenOverride?: string) =>
+    apiRequest<T>(path, { method: "PATCH", body, tokenOverride }),
+  delete: <T,>(path: string, tokenOverride?: string) =>
+    apiRequest<T>(path, { method: "DELETE", tokenOverride }),
 };

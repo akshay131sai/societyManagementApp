@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, cast, func, or_, select, String
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -218,7 +218,17 @@ class ParkingRepository:
         stmt = select(ParkingSlot).options(selectinload(ParkingSlot.flat))
         stmt = stmt.where(ParkingSlot.is_active.is_(True))
         if q:
-            stmt = stmt.where(func.lower(ParkingSlot.slot_number).like(f"%{q.lower()}%"))
+            term = q.strip().lower()
+            compact = term.replace(" ", "")
+            stmt = stmt.outerjoin(Flat, ParkingSlot.flat_id == Flat.id).where(
+                or_(
+                    func.lower(ParkingSlot.slot_number).like(f"%{term}%"),
+                    func.replace(func.lower(ParkingSlot.slot_number), " ", "").like(f"%{compact}%"),
+                    func.lower(func.coalesce(ParkingSlot.level, "")).like(f"%{term}%"),
+                    func.lower(cast(ParkingSlot.slot_type, String)).like(f"%{term}%"),
+                    func.lower(func.coalesce(Flat.flat_number, "")).like(f"%{term}%"),
+                )
+            )
         if flat_id is not None:
             stmt = stmt.where(ParkingSlot.flat_id == flat_id)
         if unallotted_only:
@@ -285,8 +295,25 @@ class VehicleRepository:
             .where(Vehicle.is_active.is_(True))
         )
         if q:
-            stmt = stmt.where(
-                func.lower(Vehicle.registration_number).like(f"%{q.lower()}%")
+            term = q.strip().lower()
+            compact = term.replace(" ", "")
+            stmt = (
+                stmt.outerjoin(Flat, Vehicle.flat_id == Flat.id)
+                .outerjoin(ParkingSlot, Vehicle.parking_slot_id == ParkingSlot.id)
+                .where(
+                    or_(
+                        func.lower(Vehicle.registration_number).like(f"%{term}%"),
+                        func.replace(func.lower(Vehicle.registration_number), " ", "").like(
+                            f"%{compact}%"
+                        ),
+                        func.lower(func.coalesce(Vehicle.make, "")).like(f"%{term}%"),
+                        func.lower(func.coalesce(Vehicle.model, "")).like(f"%{term}%"),
+                        func.lower(func.coalesce(Vehicle.color, "")).like(f"%{term}%"),
+                        func.lower(cast(Vehicle.vehicle_type, String)).like(f"%{term}%"),
+                        func.lower(func.coalesce(Flat.flat_number, "")).like(f"%{term}%"),
+                        func.lower(func.coalesce(ParkingSlot.slot_number, "")).like(f"%{term}%"),
+                    )
+                )
             )
         if flat_id is not None:
             stmt = stmt.where(Vehicle.flat_id == flat_id)
@@ -335,7 +362,16 @@ class PetRepository:
     ) -> tuple[Sequence[Pet], int]:
         stmt = select(Pet).options(selectinload(Pet.flat)).where(Pet.is_active.is_(True))
         if q:
-            stmt = stmt.where(func.lower(Pet.name).like(f"%{q.lower()}%"))
+            term = q.strip().lower()
+            stmt = stmt.outerjoin(Flat, Pet.flat_id == Flat.id).where(
+                or_(
+                    func.lower(Pet.name).like(f"%{term}%"),
+                    func.lower(func.coalesce(Pet.breed, "")).like(f"%{term}%"),
+                    func.lower(cast(Pet.pet_type, String)).like(f"%{term}%"),
+                    func.lower(func.coalesce(Pet.registration_number, "")).like(f"%{term}%"),
+                    func.lower(func.coalesce(Flat.flat_number, "")).like(f"%{term}%"),
+                )
+            )
         if flat_id is not None:
             stmt = stmt.where(Pet.flat_id == flat_id)
         if only_flat_ids is not None:

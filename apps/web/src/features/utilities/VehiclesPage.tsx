@@ -224,7 +224,7 @@ export default function VehiclesPage() {
                   setQ(value);
                   setPage(1);
                 }}
-                placeholder="Search registration"
+                placeholder="Search plate, flat, make or model"
               />
             </div>
           }

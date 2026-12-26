@@ -13,10 +13,12 @@ import {
 } from "react-native";
 
 import { api } from "../services/api";
-import { COLORS, occupancyMeta } from "../theme";
+import { occupancyMetaThemed, useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Block, Building, Flat, Floor, Page } from "../types";
 
 export function FlatsScreen() {
+  const { theme } = useAppTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const [flats, setFlats] = useState<Flat[]>([]);
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -86,17 +88,22 @@ export function FlatsScreen() {
         style={styles.flex}
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void load(true)}
+            colors={[theme.primary]}
+            tintColor={theme.primary}
+          />
         }
       >
         <View style={styles.searchRow}>
-          <Ionicons name="search-outline" size={16} color={COLORS.textMuted} />
+          <Ionicons name="search-outline" size={16} color={theme.textMuted} />
           <TextInput
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
             placeholder="Search flat number, building, type…"
-            placeholderTextColor={COLORS.textMuted}
+            placeholderTextColor={theme.textMuted}
           />
         </View>
 
@@ -127,15 +134,15 @@ export function FlatsScreen() {
         </ScrollView>
 
         {loading ? (
-          <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: 32 }} />
+          <ActivityIndicator size="large" color={theme.primary} style={{ marginTop: 32 }} />
         ) : filteredFlats.length === 0 ? (
           <View style={styles.empty}>
-            <Ionicons name="home-outline" size={32} color={COLORS.textMuted} />
+            <Ionicons name="home-outline" size={32} color={theme.textMuted} />
             <Text style={styles.emptyText}>No flats found.</Text>
           </View>
         ) : (
           filteredFlats.map((flat) => {
-            const occ = occupancyMeta(flat.occupancy_status);
+            const occ = occupancyMetaThemed(flat.occupancy_status, theme);
             const bName = buildingMap.get(flat.building_id) ?? "—";
             const blkName = flat.block_id ? blockMap.get(flat.block_id) : null;
             const floorNum = floorMap.get(flat.floor_id);
@@ -148,7 +155,7 @@ export function FlatsScreen() {
               >
                 <View style={styles.cardTop}>
                   <View style={styles.flatIcon}>
-                    <Ionicons name="home" size={18} color={COLORS.primary} />
+                    <Ionicons name="home" size={18} color={theme.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.flatNumber}>{flat.flat_number}</Text>
@@ -186,11 +193,9 @@ export function FlatsScreen() {
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                Flat {selectedFlat?.flat_number}
-              </Text>
+              <Text style={styles.modalTitle}>Flat {selectedFlat?.flat_number}</Text>
               <Pressable onPress={() => setSelectedFlat(null)}>
-                <Ionicons name="close" size={22} color={COLORS.textMuted} />
+                <Ionicons name="close" size={22} color={theme.textMuted} />
               </Pressable>
             </View>
 
@@ -199,10 +204,12 @@ export function FlatsScreen() {
                 <DetailRow
                   label="Building"
                   value={buildingMap.get(selectedFlat.building_id) ?? "—"}
+                  styles={styles}
                 />
                 <DetailRow
                   label="Block"
                   value={(selectedFlat.block_id && blockMap.get(selectedFlat.block_id)) || "—"}
+                  styles={styles}
                 />
                 <DetailRow
                   label="Floor"
@@ -211,20 +218,25 @@ export function FlatsScreen() {
                       ? String(floorMap.get(selectedFlat.floor_id))
                       : "—"
                   }
+                  styles={styles}
                 />
-                <DetailRow label="Type" value={selectedFlat.flat_type || "—"} />
-                <DetailRow label="Built-up Area" value={`${selectedFlat.area_sqft} sqft`} />
+                <DetailRow label="Type" value={selectedFlat.flat_type || "—"} styles={styles} />
+                <DetailRow
+                  label="Built-up Area"
+                  value={`${selectedFlat.area_sqft} sqft`}
+                  styles={styles}
+                />
                 <DetailRow
                   label="Carpet Area"
                   value={
-                    selectedFlat.carpet_area_sqft
-                      ? `${selectedFlat.carpet_area_sqft} sqft`
-                      : "—"
+                    selectedFlat.carpet_area_sqft ? `${selectedFlat.carpet_area_sqft} sqft` : "—"
                   }
+                  styles={styles}
                 />
                 <DetailRow
                   label="Occupancy"
-                  value={occupancyMeta(selectedFlat.occupancy_status).label}
+                  value={occupancyMetaThemed(selectedFlat.occupancy_status, theme).label}
+                  styles={styles}
                 />
                 <DetailRow
                   label="Base Maintenance"
@@ -234,6 +246,7 @@ export function FlatsScreen() {
                       ? `₹${selectedFlat.base_maintenance_override}`
                       : "Default"
                   }
+                  styles={styles}
                 />
               </View>
             ) : null}
@@ -244,7 +257,15 @@ export function FlatsScreen() {
   );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function DetailRow({
+  label,
+  value,
+  styles,
+}: {
+  label: string;
+  value: string;
+  styles: ReturnType<typeof makeStyles>;
+}) {
   return (
     <View style={styles.modalRow}>
       <Text style={styles.modalLabel}>{label}</Text>
@@ -253,96 +274,97 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: COLORS.background },
-  content: { padding: 16, paddingBottom: 32 },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: COLORS.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 12,
-    height: 42,
-    marginBottom: 10,
-  },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.text },
-  chipRow: { gap: 8, paddingBottom: 12 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-  },
-  chipActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primarySubtle,
-  },
-  chipText: { fontSize: 12, color: COLORS.textMuted, fontWeight: "500" },
-  chipTextActive: { color: COLORS.primary, fontWeight: "700" },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 10,
-  },
-  cardTop: { flexDirection: "row", alignItems: "center", gap: 10 },
-  flatIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    backgroundColor: COLORS.primarySubtle,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  flatNumber: { fontSize: 15, fontWeight: "700", color: COLORS.text },
-  flatMeta: { fontSize: 12, color: COLORS.textMuted, marginTop: 1 },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  badgeText: { fontSize: 10, fontWeight: "700" },
-  detailStrip: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  detailText: { fontSize: 12, color: COLORS.textMuted },
-  detailBold: { color: COLORS.text, fontWeight: "600" },
-  empty: { alignItems: "center", paddingVertical: 48, gap: 8 },
-  emptyText: { fontSize: 13, color: COLORS.textMuted },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.45)",
-    justifyContent: "flex-end",
-  },
-  modalCard: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    paddingBottom: 36,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 16,
-  },
-  modalTitle: { fontSize: 18, fontWeight: "700", color: COLORS.text },
-  modalRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  modalLabel: { fontSize: 13, color: COLORS.textMuted },
-  modalValue: { fontSize: 13, fontWeight: "600", color: COLORS.text },
-});
+const makeStyles = (theme: ResolvedTheme) =>
+  StyleSheet.create({
+    flex: { flex: 1, backgroundColor: theme.background },
+    content: { padding: 16, paddingBottom: 32 },
+    searchRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(8, theme.radius - 4),
+      borderWidth: 1,
+      borderColor: theme.border,
+      paddingHorizontal: 12,
+      height: 42,
+      marginBottom: 10,
+    },
+    searchInput: { flex: 1, fontSize: 13, color: theme.text },
+    chipRow: { gap: 8, paddingBottom: 12 },
+    chip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.border,
+      backgroundColor: theme.surface,
+    },
+    chipActive: {
+      borderColor: theme.primary,
+      backgroundColor: theme.primarySubtle,
+    },
+    chipText: { fontSize: 12, color: theme.textMuted, fontWeight: "500" },
+    chipTextActive: { color: theme.primary, fontWeight: "700" },
+    card: {
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(10, theme.radius),
+      padding: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 10,
+    },
+    cardTop: { flexDirection: "row", alignItems: "center", gap: 10 },
+    flatIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: Math.max(6, theme.radius - 4),
+      backgroundColor: theme.primarySubtle,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    flatNumber: { fontSize: 15, fontWeight: "700", color: theme.text },
+    flatMeta: { fontSize: 12, color: theme.textMuted, marginTop: 1 },
+    badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+    badgeText: { fontSize: 10, fontWeight: "700" },
+    detailStrip: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginTop: 10,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    detailText: { fontSize: 12, color: theme.textMuted },
+    detailBold: { color: theme.text, fontWeight: "600" },
+    empty: { alignItems: "center", paddingVertical: 48, gap: 8 },
+    emptyText: { fontSize: 13, color: theme.textMuted },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: "rgba(0, 0, 0, 0.5)",
+      justifyContent: "flex-end",
+    },
+    modalCard: {
+      backgroundColor: theme.surface,
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      padding: 20,
+      paddingBottom: 36,
+    },
+    modalHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 16,
+    },
+    modalTitle: { fontSize: 18, fontWeight: "700", color: theme.text },
+    modalRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.border,
+    },
+    modalLabel: { fontSize: 13, color: theme.textMuted },
+    modalValue: { fontSize: 13, fontWeight: "600", color: theme.text },
+  });

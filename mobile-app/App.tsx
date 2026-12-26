@@ -5,11 +5,12 @@ import {
   DrawerContentScrollView,
   type DrawerContentComponentProps,
 } from "@react-navigation/drawer";
-import { NavigationContainer } from "@react-navigation/native";
+import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -20,13 +21,26 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { Avatar } from "./src/components/Avatar";
 import { ComingSoonScreen } from "./src/screens/ComingSoonScreen";
+import { AmenitiesScreen } from "./src/screens/AmenitiesScreen";
+import { AppearanceScreen } from "./src/screens/AppearanceScreen";
+import { ComplaintsScreen } from "./src/screens/ComplaintsScreen";
 import { DashboardScreen, type TabKey } from "./src/screens/DashboardScreen";
 import { FlatsScreen } from "./src/screens/FlatsScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
+import { NoticesScreen } from "./src/screens/NoticesScreen";
+import { ParkingScreen } from "./src/screens/ParkingScreen";
+import { PetsScreen } from "./src/screens/PetsScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
+import { ReportsScreen } from "./src/screens/ReportsScreen";
+import { SecurityScreen } from "./src/screens/SecurityScreen";
+import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { StructureScreen } from "./src/screens/StructureScreen";
 import { UsersScreen } from "./src/screens/UsersScreen";
+import { VehiclesScreen } from "./src/screens/VehiclesScreen";
+import { VisitorsScreen } from "./src/screens/VisitorsScreen";
+import { WorkScreen } from "./src/screens/WorkScreen";
 import { api, loadSessionConfig, saveSessionEmail } from "./src/services/api";
+import { AppThemeProvider, useAppTheme } from "./src/ThemeContext";
 import { COLORS, formatRole } from "./src/theme";
 import type { MeResponse, NavItem } from "./src/types";
 
@@ -118,24 +132,44 @@ function CustomDrawerContent({
   navItems,
   onSignOut,
 }: CustomDrawerProps) {
+  const { theme } = useAppTheme();
   const activeRouteName = state.routes[state.index]?.name;
   const primaryRole = me.principal.roles[0] ? formatRole(me.principal.roles[0]) : "Member";
 
   return (
-    <SafeAreaView style={styles.drawerSafe} edges={["top", "bottom"]}>
+    <SafeAreaView
+      style={[styles.drawerSafe, { backgroundColor: theme.sidebar }]}
+      edges={["top", "bottom"]}
+    >
       {/* Drawer Header */}
-      <View style={styles.drawerHeader}>
-        <View style={styles.drawerLogo}>
-          <Text style={styles.drawerLogoText}>N</Text>
-        </View>
+      <View style={[styles.drawerHeader, { borderBottomColor: theme.sidebarBorder }]}>
+        {theme.logoUrl ? (
+          <Image
+            source={{ uri: theme.logoUrl }}
+            style={styles.drawerLogoImg}
+            resizeMode="cover"
+          />
+        ) : (
+          <View style={[styles.drawerLogo, { backgroundColor: theme.primary }]}>
+            <Text style={[styles.drawerLogoText, { color: theme.primaryForeground }]}>
+              {(me.society?.name ?? "N")[0].toUpperCase()}
+            </Text>
+          </View>
+        )}
         <View style={{ flex: 1 }}>
-          <Text style={styles.drawerSociety} numberOfLines={1}>
+          <Text
+            style={[styles.drawerSociety, { color: theme.sidebarForeground }]}
+            numberOfLines={1}
+          >
             {me.society?.name ?? "NestFlow"}
           </Text>
-          <Text style={styles.drawerUser} numberOfLines={1}>
+          <Text
+            style={[styles.drawerUser, { color: theme.sidebarForeground, opacity: 0.78 }]}
+            numberOfLines={1}
+          >
             {me.principal.display_name || me.principal.email}
           </Text>
-          <Text style={styles.drawerRole}>{primaryRole}</Text>
+          <Text style={[styles.drawerRole, { color: theme.primary }]}>{primaryRole}</Text>
         </View>
       </View>
 
@@ -149,7 +183,10 @@ function CustomDrawerContent({
           return (
             <Pressable
               key={item.key}
-              style={[styles.drawerItem, isActive && styles.drawerItemActive]}
+              style={[
+                styles.drawerItem,
+                isActive && { backgroundColor: theme.sidebarActiveBg },
+              ]}
               onPress={() => {
                 navigation.navigate(item.key);
                 navigation.closeDrawer();
@@ -158,25 +195,34 @@ function CustomDrawerContent({
               <Ionicons
                 name={iconForNavKey(item.key)}
                 size={19}
-                color={isActive ? COLORS.primary : COLORS.textMuted}
+                color={isActive ? theme.primary : theme.sidebarForeground}
               />
               <Text
-                style={[styles.drawerItemLabel, isActive && styles.drawerItemLabelActive]}
+                style={[
+                  styles.drawerItemLabel,
+                  { color: isActive ? theme.primary : theme.sidebarForeground },
+                  isActive && styles.drawerItemLabelActive,
+                ]}
                 numberOfLines={1}
               >
                 {item.label}
               </Text>
-              {isActive ? <View style={styles.activeDot} /> : null}
+              {isActive ? (
+                <View style={[styles.activeDot, { backgroundColor: theme.primary }]} />
+              ) : null}
             </Pressable>
           );
         })}
       </DrawerContentScrollView>
 
       {/* Footer / Sign Out */}
-      <View style={styles.drawerFooter}>
-        <Pressable style={styles.signOutBtn} onPress={onSignOut}>
-          <Ionicons name="log-out-outline" size={19} color={COLORS.danger} />
-          <Text style={styles.signOutText}>Sign Out</Text>
+      <View style={[styles.drawerFooter, { borderTopColor: theme.sidebarBorder }]}>
+        <Pressable
+          style={[styles.signOutBtn, { backgroundColor: theme.dangerSubtle }]}
+          onPress={onSignOut}
+        >
+          <Ionicons name="log-out-outline" size={19} color={theme.danger} />
+          <Text style={[styles.signOutText, { color: theme.danger }]}>Sign Out</Text>
         </Pressable>
       </View>
     </SafeAreaView>
@@ -190,6 +236,7 @@ function AuthenticatedDrawer({
   me: MeResponse;
   onSignOut: () => void;
 }) {
+  const { theme } = useAppTheme();
   const navItems = useMemo(() => {
     const raw = me.navigation && me.navigation.length > 0 ? me.navigation : FALLBACK_NAV;
     const seen = new Set<string>();
@@ -204,26 +251,44 @@ function AuthenticatedDrawer({
     ? "dashboard"
     : navItems[0]?.key ?? "dashboard";
 
+  const navTheme = useMemo(() => {
+    const base = theme.isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: theme.primary,
+        background: theme.background,
+        card: theme.surface,
+        text: theme.text,
+        border: theme.border,
+      },
+    };
+  }, [theme]);
+
   return (
-    <NavigationContainer>
+    <NavigationContainer theme={navTheme}>
       <Drawer.Navigator
         initialRouteName={initialRoute}
         screenOptions={({ navigation }) => ({
           headerStyle: {
-            backgroundColor: COLORS.surface,
+            backgroundColor: theme.surface,
             borderBottomWidth: 1,
-            borderBottomColor: COLORS.border,
+            borderBottomColor: theme.border,
             elevation: 0,
             shadowOpacity: 0,
           },
-          headerTintColor: COLORS.text,
+          headerTintColor: theme.text,
           headerTitleStyle: {
             fontSize: 16,
             fontWeight: "700",
           },
+          sceneStyle: {
+            backgroundColor: theme.background,
+          },
           drawerStyle: {
             width: 290,
-            backgroundColor: COLORS.surface,
+            backgroundColor: theme.sidebar,
           },
           headerRight: () => (
             <Pressable
@@ -280,6 +345,45 @@ function AuthenticatedDrawer({
               if (item.key === "flats") {
                 return <FlatsScreen />;
               }
+              if (item.key === "parking") {
+                return <ParkingScreen principal={me.principal} />;
+              }
+              if (item.key === "vehicles") {
+                return <VehiclesScreen principal={me.principal} />;
+              }
+              if (item.key === "pets") {
+                return <PetsScreen principal={me.principal} />;
+              }
+              if (item.key === "complaints") {
+                return <ComplaintsScreen principal={me.principal} />;
+              }
+              if (item.key === "maintenance") {
+                return <WorkScreen department="maintenance" principal={me.principal} />;
+              }
+              if (item.key === "housekeeping") {
+                return <WorkScreen department="housekeeping" principal={me.principal} />;
+              }
+              if (item.key === "security") {
+                return <SecurityScreen principal={me.principal} />;
+              }
+              if (item.key === "visitors") {
+                return <VisitorsScreen principal={me.principal} />;
+              }
+              if (item.key === "notices") {
+                return <NoticesScreen principal={me.principal} />;
+              }
+              if (item.key === "amenities") {
+                return <AmenitiesScreen principal={me.principal} />;
+              }
+              if (item.key === "reports") {
+                return <ReportsScreen />;
+              }
+              if (item.key === "appearance") {
+                return <AppearanceScreen />;
+              }
+              if (item.key === "settings") {
+                return <SettingsScreen />;
+              }
               return <ComingSoonScreen label={item.label} routeKey={item.key} />;
             }}
           </Drawer.Screen>
@@ -295,6 +399,22 @@ function AuthenticatedDrawer({
         </Drawer.Screen>
       </Drawer.Navigator>
     </NavigationContainer>
+  );
+}
+
+function ThemedAuthenticatedShell({
+  me,
+  onSignOut,
+}: {
+  me: MeResponse;
+  onSignOut: () => void;
+}) {
+  const { theme } = useAppTheme();
+  return (
+    <View style={[styles.flex, { backgroundColor: theme.background }]}>
+      <StatusBar style={theme.isDark ? "light" : "dark"} />
+      <AuthenticatedDrawer me={me} onSignOut={onSignOut} />
+    </View>
   );
 }
 
@@ -342,10 +462,9 @@ function MainApp() {
   }
 
   return (
-    <View style={styles.flex}>
-      <StatusBar style="dark" />
-      <AuthenticatedDrawer me={me} onSignOut={() => void handleSignOut()} />
-    </View>
+    <AppThemeProvider key={me.society?.id ?? me.principal.id} initialTheme={me.theme}>
+      <ThemedAuthenticatedShell me={me} onSignOut={() => void handleSignOut()} />
+    </AppThemeProvider>
   );
 }
 
@@ -389,6 +508,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
     alignItems: "center",
     justifyContent: "center",
+  },
+  drawerLogoImg: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
   },
   drawerLogoText: {
     color: "#FFFFFF",

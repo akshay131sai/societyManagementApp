@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, and_, false, func, or_, select
+from sqlalchemy import Select, String, and_, cast, false, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -24,6 +24,7 @@ from app.models.tenant import (
     ComplaintComment,
     ComplaintStatus,
     Department,
+    Flat,
     IncidentStatus,
     SecurityIncident,
     TaskStatus,
@@ -93,11 +94,15 @@ class ComplaintRepository:
     ) -> tuple[Sequence[Complaint], int]:
         stmt = select(Complaint)
         if q:
-            needle = f"%{q.lower()}%"
-            stmt = stmt.where(
+            needle = f"%{q.strip().lower()}%"
+            stmt = stmt.outerjoin(Flat, Complaint.flat_id == Flat.id).where(
                 or_(
                     func.lower(Complaint.title).like(needle),
                     func.lower(Complaint.ticket_number).like(needle),
+                    func.lower(func.coalesce(Complaint.description, "")).like(needle),
+                    func.lower(func.coalesce(Complaint.location, "")).like(needle),
+                    func.lower(cast(Complaint.category, String)).like(needle),
+                    func.lower(func.coalesce(Flat.flat_number, "")).like(needle),
                 )
             )
         if status:
@@ -294,7 +299,14 @@ class WorkScheduleRepository:
         if active_only:
             stmt = stmt.where(WorkSchedule.is_active.is_(True))
         if q:
-            stmt = stmt.where(func.lower(WorkSchedule.title).like(f"%{q.lower()}%"))
+            needle = f"%{q.strip().lower()}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(WorkSchedule.title).like(needle),
+                    func.lower(func.coalesce(WorkSchedule.area, "")).like(needle),
+                    func.lower(func.coalesce(WorkSchedule.description, "")).like(needle),
+                )
+            )
 
         total = await _count(self.session, stmt)
         rows = await self.session.scalars(
@@ -412,7 +424,16 @@ class WorkTaskRepository:
         if self.department is not None:
             stmt = stmt.where(WorkTask.department == self.department)
         if q:
-            stmt = stmt.where(func.lower(WorkTask.title).like(f"%{q.lower()}%"))
+            needle = f"%{q.strip().lower()}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(WorkTask.title).like(needle),
+                    func.lower(func.coalesce(WorkTask.area, "")).like(needle),
+                    func.lower(func.coalesce(WorkTask.description, "")).like(needle),
+                    func.lower(func.coalesce(WorkTask.vendor_name, "")).like(needle),
+                    func.lower(cast(WorkTask.status, String)).like(needle),
+                )
+            )
         if status:
             stmt = stmt.where(WorkTask.status == status)
         if priority:
@@ -717,7 +738,15 @@ class IncidentRepository:
     ) -> tuple[Sequence[SecurityIncident], int]:
         stmt = select(SecurityIncident)
         if q:
-            stmt = stmt.where(func.lower(SecurityIncident.title).like(f"%{q.lower()}%"))
+            needle = f"%{q.strip().lower()}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(SecurityIncident.title).like(needle),
+                    func.lower(func.coalesce(SecurityIncident.description, "")).like(needle),
+                    func.lower(func.coalesce(SecurityIncident.location, "")).like(needle),
+                    func.lower(func.coalesce(SecurityIncident.police_reference, "")).like(needle),
+                )
+            )
         if status:
             stmt = stmt.where(SecurityIncident.status == status)
         if severity:

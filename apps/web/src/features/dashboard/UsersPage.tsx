@@ -1,9 +1,10 @@
-import { Plus, Shield, Users } from "lucide-react";
+import { KeyRound, Pencil, Plus, Shield, Trash2, Users } from "lucide-react";
 import * as React from "react";
 import { Controller, useForm } from "react-hook-form";
 import Select, { type StylesConfig } from "react-select";
 
 import {
+  NFConfirmDialog,
   NFDataTable,
   NFDialog,
   NFPagination,
@@ -64,6 +65,7 @@ const roleSelectStyles: StylesConfig<RoleOption, false> = {
   }),
   menu: (base) => ({
     ...base,
+    zIndex: 60,
     borderRadius: "var(--nf-radius-sm)",
     border: "1px solid var(--nf-border)",
     backgroundColor: "var(--nf-surface)",
@@ -77,7 +79,9 @@ const roleSelectStyles: StylesConfig<RoleOption, false> = {
 export default function UsersPage() {
   const principal = useAppSelector((s) => s.auth.principal);
   const canCreate = hasPermission(principal, "user.create");
+  const canUpdate = hasPermission(principal, "user.update");
   const canAssignRoles = hasPermission(principal, "role.assign");
+  const canDelete = hasPermission(principal, "user.delete");
 
   const [data, setData] = React.useState<Page<TenantUser> | null>(null);
   const [roles, setRoles] = React.useState<Role[]>([]);
@@ -87,6 +91,22 @@ export default function UsersPage() {
   const [q, setQ] = React.useState("");
   const [roleFilter, setRoleFilter] = React.useState("");
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<TenantUser | null>(null);
+  const [editName, setEditName] = React.useState("");
+  const [editPhone, setEditPhone] = React.useState("");
+  const [editRole, setEditRole] = React.useState("");
+  const [editBusy, setEditBusy] = React.useState(false);
+  const [editError, setEditError] = React.useState<string | null>(null);
+  const [resetTarget, setResetTarget] = React.useState<TenantUser | null>(null);
+  const [newPassword, setNewPassword] = React.useState("");
+  const [resetBusy, setResetBusy] = React.useState(false);
+  const [resetError, setResetError] = React.useState<string | null>(null);
+  const [resetResult, setResetResult] = React.useState<{
+    message: string;
+    setupUrl?: string | null;
+  } | null>(null);
+  const [deleting, setDeleting] = React.useState<TenantUser | null>(null);
+  const [deleteBusy, setDeleteBusy] = React.useState(false);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
 
@@ -151,14 +171,16 @@ export default function UsersPage() {
     }
   });
 
-  const roleOptions = React.useMemo<RoleOption[]>(
-    () =>
-      roles.map((r) => ({
-        value: r.code,
-        label: r.is_system ? r.name : `${r.name} (Custom)`,
-      })),
-    [roles],
-  );
+  const roleOptions = React.useMemo<RoleOption[]>(() => {
+    const sorted = [...roles].sort((a, b) => {
+      if (a.is_system !== b.is_system) return a.is_system ? 1 : -1;
+      return a.name.localeCompare(b.name);
+    });
+    return sorted.map((r) => ({
+      value: r.code,
+      label: r.is_system ? r.name : `${r.name} (Custom)`,
+    }));
+  }, [roles]);
 
   const columns: Column<TenantUser>[] = [
     {
@@ -213,7 +235,164 @@ export default function UsersPage() {
         </span>
       ),
     },
+    ...(canUpdate || canAssignRoles || canDelete
+      ? [
+          {
+            key: "actions",
+            header: "Actions",
+            render: (u: TenantUser) => {
+              const isSelf = u.email === principal?.email;
+              return (
+                <div className="flex items-center gap-1">
+                  {(canUpdate || canAssignRoles) && (
+                    <NFButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Edit ${u.full_name}`}
+                      title={`Edit ${u.full_name}`}
+                      onClick={() => openEdit(u)}
+                    >
+                      <Pencil className="size-4" />
+                    </NFButton>
+                  )}
+                  {canUpdate && (
+                    <NFButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Reset password for ${u.full_name}`}
+                      title={`Reset password for ${u.full_name}`}
+                      onClick={() => openResetPassword(u)}
+                    >
+                      <KeyRound className="size-4" />
+                    </NFButton>
+                  )}
+                  {canDelete && (
+                    <NFButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={isSelf}
+                      aria-label={`Delete ${u.full_name}`}
+                      title={
+                        isSelf
+                          ? "You cannot delete your own account"
+                          : `Delete ${u.full_name}`
+                      }
+                      onClick={() => setDeleting(u)}
+                      className="text-[var(--nf-danger)] hover:bg-[var(--nf-danger-subtle)] disabled:opacity-40"
+                    >
+                      <Trash2 className="size-4" />
+                    </NFButton>
+                  )}
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
   ];
+
+  function openEdit(u: TenantUser) {
+    setEditing(u);
+    setEditName(u.full_name);
+    setEditPhone(u.phone ?? "");
+    setEditRole(u.roles[0] ?? "");
+    setEditError(null);
+  }
+
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editing) return;
+    setEditBusy(true);
+    setEditError(null);
+    try {
+      if (canUpdate) {
+        await api.patch(`/users/${editing.id}`, {
+          full_name: editName.trim(),
+          phone: editPhone.trim() || null,
+        });
+      }
+      if (canAssignRoles && editRole && editRole !== editing.roles[0]) {
+        await api.put(`/users/${editing.id}/roles`, { role_codes: [editRole] });
+      }
+      setEditing(null);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : "Could not update this user.");
+    } finally {
+      setEditBusy(false);
+    }
+  }
+
+  function openResetPassword(u: TenantUser) {
+    setResetTarget(u);
+    setNewPassword("");
+    setResetError(null);
+    setResetResult(null);
+  }
+
+  async function handleDirectReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (newPassword.length < 8) {
+      setResetError("Password must be at least 8 characters.");
+      return;
+    }
+    setResetBusy(true);
+    setResetError(null);
+    setResetResult(null);
+    try {
+      await api.post(`/users/${resetTarget.id}/reset-password`, {
+        password: newPassword,
+      });
+      setNewPassword("");
+      setResetResult({ message: `Password updated for ${resetTarget.email}.` });
+    } catch (err) {
+      setResetError(err instanceof ApiError ? err.message : "Could not reset password.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function handleSendResetEmail() {
+    if (!resetTarget) return;
+    setResetBusy(true);
+    setResetError(null);
+    setResetResult(null);
+    try {
+      const res = await api.post<{ email_sent: boolean; setup_url?: string | null }>(
+        `/users/${resetTarget.id}/reset-password`,
+        { send_email: true },
+      );
+      setResetResult({
+        message: res.email_sent
+          ? `Reset link sent to ${resetTarget.email}.`
+          : "SMTP is not configured. Copy the reset link below and share it directly:",
+        setupUrl: res.setup_url,
+      });
+    } catch (err) {
+      setResetError(err instanceof ApiError ? err.message : "Could not send reset link.");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function confirmDeleteUser() {
+    if (!deleting) return;
+    setDeleteBusy(true);
+    try {
+      await api.delete(`/users/${deleting.id}`);
+      setDeleting(null);
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      setFormError(e instanceof ApiError ? e.message : "Could not delete this user.");
+      setDeleting(null);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   return (
     <>
@@ -379,7 +558,8 @@ export default function UsersPage() {
                     options={roleOptions}
                     value={selected}
                     onChange={(opt) => field.onChange(opt?.value ?? "")}
-                    menuPortalTarget={typeof document !== "undefined" ? document.body : null}
+                    menuPlacement="top"
+                    maxMenuHeight={220}
                     styles={roleSelectStyles}
                   />
                 );
@@ -393,6 +573,147 @@ export default function UsersPage() {
         roles={roles}
         onClose={() => setRolesOpen(false)}
         onChanged={setRoles}
+      />
+      <NFDialog
+        open={editing !== null}
+        onOpenChange={(o) => !o && setEditing(null)}
+        title="Edit member"
+        description={editing?.email}
+        footer={
+          <>
+            <NFButton variant="secondary" onClick={() => setEditing(null)}>
+              Cancel
+            </NFButton>
+            <NFButton type="submit" form="edit-user-form" loading={editBusy}>
+              Save changes
+            </NFButton>
+          </>
+        }
+      >
+        <form id="edit-user-form" onSubmit={saveEdit} className="space-y-4">
+          {editError && (
+            <div
+              role="alert"
+              className="rounded-[var(--nf-radius-sm)] border border-[var(--nf-danger)]/30 bg-[var(--nf-danger-subtle)] p-3 text-sm text-[var(--nf-text)]"
+            >
+              {editError}
+            </div>
+          )}
+
+          {canUpdate && (
+            <>
+              <NFField label="Full name" htmlFor="edit_full_name" required>
+                <NFInput
+                  id="edit_full_name"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                />
+              </NFField>
+              <NFField label="Phone" htmlFor="edit_phone">
+                <NFInput
+                  id="edit_phone"
+                  inputMode="tel"
+                  maxLength={10}
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                />
+              </NFField>
+            </>
+          )}
+
+          {canAssignRoles && (
+            <NFField label="Role" htmlFor="edit_role_code" required>
+              <Select<RoleOption, false>
+                inputId="edit_role_code"
+                isSearchable
+                placeholder="Select or search a role…"
+                options={roleOptions}
+                value={roleOptions.find((o) => o.value === editRole) ?? null}
+                onChange={(opt) => setEditRole(opt?.value ?? "")}
+                menuPlacement="top"
+                maxMenuHeight={220}
+                styles={roleSelectStyles}
+              />
+            </NFField>
+          )}
+        </form>
+      </NFDialog>
+      <NFDialog
+        open={resetTarget !== null}
+        onOpenChange={(o) => !o && setResetTarget(null)}
+        title="Reset password"
+        description={resetTarget ? `${resetTarget.full_name} · ${resetTarget.email}` : undefined}
+        footer={
+          <NFButton variant="secondary" onClick={() => setResetTarget(null)}>
+            Close
+          </NFButton>
+        }
+      >
+        <div className="space-y-4">
+          {resetError && (
+            <div
+              role="alert"
+              className="rounded-[var(--nf-radius-sm)] border border-[var(--nf-danger)]/30 bg-[var(--nf-danger-subtle)] p-3 text-sm text-[var(--nf-danger)]"
+            >
+              {resetError}
+            </div>
+          )}
+
+          {resetResult && (
+            <div className="space-y-2 rounded-[var(--nf-radius-sm)] border border-[var(--nf-success)]/30 bg-[var(--nf-success-subtle)] p-3 text-sm text-[var(--nf-text)]">
+              <p>{resetResult.message}</p>
+              {resetResult.setupUrl && (
+                <NFInput
+                  readOnly
+                  value={resetResult.setupUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="font-mono text-xs"
+                />
+              )}
+            </div>
+          )}
+
+          <form onSubmit={handleDirectReset} className="space-y-3">
+            <NFField
+              label="Set a new password directly"
+              htmlFor="admin_new_password"
+              hint="Minimum 8 characters"
+            >
+              <NFInput
+                id="admin_new_password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+              />
+            </NFField>
+            <div className="flex flex-wrap gap-2">
+              <NFButton type="submit" size="sm" loading={resetBusy} disabled={!newPassword}>
+                Save new password
+              </NFButton>
+              <NFButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={resetBusy}
+                onClick={handleSendResetEmail}
+              >
+                Send reset link email
+              </NFButton>
+            </div>
+          </form>
+        </div>
+      </NFDialog>
+      <NFConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title={`Delete ${deleting?.full_name ?? "user"}?`}
+        description="This permanently removes the user account and their login record from both the society and platform databases. This cannot be undone."
+        confirmLabel="Delete permanently"
+        destructive
+        loading={deleteBusy}
+        onConfirm={confirmDeleteUser}
       />
     </>
   );

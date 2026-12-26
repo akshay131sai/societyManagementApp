@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,13 +12,8 @@ import {
   View,
 } from "react-native";
 
-import {
-  ApiError,
-  api,
-  getApiBaseUrl,
-  saveSessionEmail,
-} from "../services/api";
-import { COLORS } from "../theme";
+import { ApiError, api, getApiBaseUrl, saveSessionEmail } from "../services/api";
+import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { MeResponse } from "../types";
 
 interface LoginScreenProps {
@@ -26,6 +21,8 @@ interface LoginScreenProps {
 }
 
 export function LoginScreen({ onSignedIn }: LoginScreenProps) {
+  const { theme } = useAppTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
   const [email, setEmail] = useState("akshay131sai@gmail.com");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -84,20 +81,20 @@ export function LoginScreen({ onSignedIn }: LoginScreenProps) {
 
           {error ? (
             <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={16} color={COLORS.danger} />
+              <Ionicons name="alert-circle" size={16} color={theme.danger} />
               <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
           <Text style={styles.label}>Email</Text>
           <View style={styles.inputRow}>
-            <Ionicons name="mail-outline" size={18} color={COLORS.textMuted} />
+            <Ionicons name="mail-outline" size={18} color={theme.textMuted} />
             <TextInput
               style={styles.input}
               value={email}
               onChangeText={setEmail}
               placeholder="admin@society.com"
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="email-address"
@@ -106,13 +103,13 @@ export function LoginScreen({ onSignedIn }: LoginScreenProps) {
 
           <Text style={styles.label}>Password</Text>
           <View style={styles.inputRow}>
-            <Ionicons name="lock-closed-outline" size={18} color={COLORS.textMuted} />
+            <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} />
             <TextInput
               style={styles.input}
               value={password}
               onChangeText={setPassword}
               placeholder="Enter password (optional in dev mode)"
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor={theme.textMuted}
               secureTextEntry
             />
           </View>
@@ -127,7 +124,7 @@ export function LoginScreen({ onSignedIn }: LoginScreenProps) {
             disabled={loading}
           >
             {loading ? (
-              <ActivityIndicator color="#FFFFFF" />
+              <ActivityIndicator color={theme.primaryForeground} />
             ) : (
               <Text style={styles.buttonText}>Sign In</Text>
             )}
@@ -138,144 +135,110 @@ export function LoginScreen({ onSignedIn }: LoginScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: COLORS.background },
-  container: {
-    flexGrow: 1,
-    justifyContent: "center",
-    padding: 20,
-  },
-  brand: {
-    alignItems: "center",
-    marginBottom: 24,
-  },
-  logoBox: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 10,
-  },
-  logoText: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  brandTitle: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  brandSubtitle: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  cardTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: COLORS.text,
-  },
-  cardHint: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    marginTop: 4,
-    marginBottom: 16,
-  },
-  errorBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    backgroundColor: COLORS.dangerSubtle,
-    borderRadius: 10,
-    padding: 10,
-    marginBottom: 12,
-  },
-  errorText: {
-    flex: 1,
-    fontSize: 12,
-    color: COLORS.danger,
-    lineHeight: 17,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: COLORS.text,
-    marginBottom: 6,
-    marginTop: 8,
-  },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceAlt,
-    paddingHorizontal: 12,
-    height: 46,
-  },
-  input: {
-    flex: 1,
-    fontSize: 14,
-    color: COLORS.text,
-  },
-  serverToggle: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 14,
-  },
-  serverToggleText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: COLORS.textMuted,
-  },
-  serverBox: {
-    marginTop: 6,
-    padding: 10,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceAlt,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  serverInput: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 8,
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 10,
-    height: 38,
-    fontSize: 12,
-    color: COLORS.text,
-  },
-  serverHint: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginTop: 6,
-    lineHeight: 16,
-  },
-  button: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 10,
-    height: 46,
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: 18,
-  },
-  buttonDisabled: { opacity: 0.7 },
-  buttonText: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-});
+const makeStyles = (theme: ResolvedTheme) =>
+  StyleSheet.create({
+    flex: { flex: 1, backgroundColor: theme.background },
+    container: {
+      flexGrow: 1,
+      justifyContent: "center",
+      padding: 20,
+    },
+    brand: {
+      alignItems: "center",
+      marginBottom: 24,
+    },
+    logoBox: {
+      width: 56,
+      height: 56,
+      borderRadius: Math.max(10, theme.radius),
+      backgroundColor: theme.primary,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 10,
+    },
+    logoText: {
+      fontSize: 28,
+      fontWeight: "700",
+      color: theme.primaryForeground,
+    },
+    brandTitle: {
+      fontSize: 24,
+      fontWeight: "700",
+      color: theme.text,
+    },
+    brandSubtitle: {
+      fontSize: 13,
+      color: theme.textMuted,
+      marginTop: 2,
+    },
+    card: {
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(10, theme.radius),
+      padding: 20,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    cardTitle: {
+      fontSize: 20,
+      fontWeight: "700",
+      color: theme.text,
+    },
+    cardHint: {
+      fontSize: 13,
+      color: theme.textMuted,
+      marginTop: 4,
+      marginBottom: 16,
+    },
+    errorBox: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
+      backgroundColor: theme.dangerSubtle,
+      borderRadius: Math.max(6, theme.radius - 4),
+      padding: 10,
+      marginBottom: 12,
+    },
+    errorText: {
+      flex: 1,
+      fontSize: 12,
+      color: theme.danger,
+      lineHeight: 17,
+    },
+    label: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: theme.text,
+      marginBottom: 6,
+      marginTop: 8,
+    },
+    inputRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: Math.max(8, theme.radius - 4),
+      backgroundColor: theme.surfaceAlt,
+      paddingHorizontal: 12,
+      height: 46,
+    },
+    input: {
+      flex: 1,
+      fontSize: 14,
+      color: theme.text,
+    },
+    button: {
+      backgroundColor: theme.primary,
+      borderRadius: Math.max(8, theme.radius - 4),
+      height: 46,
+      alignItems: "center",
+      justifyContent: "center",
+      marginTop: 18,
+    },
+    buttonDisabled: { opacity: 0.7 },
+    buttonText: {
+      fontSize: 15,
+      fontWeight: "600",
+      color: theme.primaryForeground,
+    },
+  });

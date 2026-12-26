@@ -254,7 +254,14 @@ class AmenityRepository:
         if active_only:
             stmt = stmt.where(Amenity.is_active.is_(True))
         if q:
-            stmt = stmt.where(func.lower(Amenity.name).like(f"%{q.lower()}%"))
+            needle = f"%{q.strip().lower()}%"
+            stmt = stmt.where(
+                or_(
+                    func.lower(Amenity.name).like(needle),
+                    func.lower(func.coalesce(Amenity.location, "")).like(needle),
+                    func.lower(func.coalesce(Amenity.description, "")).like(needle),
+                )
+            )
 
         total = await _count(self.session, stmt)
         rows = await self.session.scalars(

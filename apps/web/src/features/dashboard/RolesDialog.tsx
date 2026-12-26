@@ -137,6 +137,7 @@ export default function RolesDialog({
   const [error, setError] = React.useState<string | null>(null);
 
   const customRoles = React.useMemo(() => roles.filter((r) => !r.is_system), [roles]);
+  const systemRoles = React.useMemo(() => roles.filter((r) => r.is_system), [roles]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -393,6 +394,29 @@ export default function RolesDialog({
               ))}
             </ul>
           )}
+        </div>
+
+        {/* Built-in system roles */}
+        <div>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--nf-text-muted)]">
+            Built-in system roles ({systemRoles.length})
+          </h3>
+          <ul className="divide-y divide-[var(--nf-border)] rounded-[var(--nf-radius-sm)] border border-[var(--nf-border)]">
+            {systemRoles.map((r) => (
+              <li
+                key={r.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[var(--nf-text)]">{r.name}</p>
+                  {r.description && (
+                    <p className="truncate text-xs text-[var(--nf-text-muted)]">{r.description}</p>
+                  )}
+                </div>
+                <NFStatusBadge status="System" tone="neutral" />
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </NFDialog>

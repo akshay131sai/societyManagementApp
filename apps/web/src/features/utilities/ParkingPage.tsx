@@ -262,7 +262,7 @@ export default function ParkingPage() {
                   setQ(value);
                   setPage(1);
                 }}
-                placeholder="Search slot number"
+                placeholder="Search slot, flat, level or type"
               />
             </div>
           }

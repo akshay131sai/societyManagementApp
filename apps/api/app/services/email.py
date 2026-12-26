@@ -182,6 +182,65 @@ async def send_admin_invite_email(
         return False
 
 
+async def send_member_invite_email(
+    *,
+    to_email: str,
+    display_name: str,
+    society_name: str,
+    setup_url: str,
+) -> bool:
+    """Best-effort invite / password-setup email to a newly created member."""
+    cfg = load_smtp_config()
+    if not cfg["enabled"] or not cfg["host"] or not cfg["from_email"]:
+        log.info("email.member_invite.skipped", reason="smtp_disabled", to=to_email)
+        return False
+
+    subject = f"Set your password for {society_name} on NestFlow"
+    text_body = (
+        f"Hi {display_name},\n\n"
+        f"You have been added as a member of {society_name} on NestFlow.\n\n"
+        f"Click the link below to set your password and sign in:\n"
+        f"{setup_url}\n\n"
+        f"This link expires in 48 hours.\n\n"
+        f"— NestFlow"
+    )
+    html_body = f"""\
+<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#ffffff;font-family:Roboto,Arial,sans-serif;color:#202124;">
+    <div style="max-width:520px;margin:0 auto;border:1px solid #dadce0;border-radius:12px;padding:32px;">
+      <div style="font-size:20px;font-weight:600;color:#1a73e8;margin-bottom:16px;">NestFlow</div>
+      <h1 style="font-size:22px;font-weight:500;margin:0 0 12px;">Welcome to {society_name}</h1>
+      <p style="font-size:14px;line-height:1.6;color:#5f6368;margin:0 0 24px;">
+        Hi {display_name}, your account has been created for <strong>{society_name}</strong>.
+        Click the button below to set your password and sign in.
+      </p>
+      <a href="{setup_url}" style="display:inline-block;background:#1a73e8;color:#ffffff;text-decoration:none;font-size:14px;font-weight:500;padding:12px 24px;border-radius:999px;">
+        Set Password
+      </a>
+      <p style="font-size:12px;color:#80868b;margin:24px 0 0;line-height:1.5;">
+        If the button doesn't work, copy and paste this link into your browser:<br />
+        <a href="{setup_url}" style="color:#1a73e8;word-break:break-all;">{setup_url}</a>
+      </p>
+      <p style="font-size:12px;color:#80868b;margin:16px 0 0;">This link expires in 48 hours.</p>
+    </div>
+  </body>
+</html>
+"""
+    try:
+        await send_email(
+            to_email=to_email,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+        )
+        log.info("email.member_invite.sent", to=to_email, society=society_name)
+        return True
+    except Exception as exc:
+        log.warning("email.member_invite.failed", to=to_email, society=society_name, error=str(exc))
+        return False
+
+
 def _signing_key() -> bytes:
     import hashlib
 

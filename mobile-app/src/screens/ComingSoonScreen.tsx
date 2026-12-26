@@ -1,8 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { COLORS } from "../theme";
+import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 
 interface ComingSoonScreenProps {
   label: string;
@@ -10,11 +10,14 @@ interface ComingSoonScreenProps {
 }
 
 export function ComingSoonScreen({ label, routeKey }: ComingSoonScreenProps) {
+  const { theme } = useAppTheme();
+  const styles = useMemo(() => makeStyles(theme), [theme]);
+
   return (
     <View style={styles.container}>
       <View style={styles.card}>
         <View style={styles.iconBox}>
-          <Ionicons name="construct-outline" size={28} color={COLORS.primary} />
+          <Ionicons name="construct-outline" size={28} color={theme.primary} />
         </View>
         <Text style={styles.title}>{label}</Text>
         <Text style={styles.description}>
@@ -29,57 +32,58 @@ export function ComingSoonScreen({ label, routeKey }: ComingSoonScreenProps) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 20,
-  },
-  card: {
-    width: "100%",
-    maxWidth: 360,
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 24,
-    alignItems: "center",
-  },
-  iconBox: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: COLORS.primarySubtle,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: COLORS.text,
-    marginBottom: 6,
-  },
-  description: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    textAlign: "center",
-    lineHeight: 19,
-  },
-  pill: {
-    marginTop: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceAlt,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  pillText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: COLORS.textMuted,
-  },
-});
+const makeStyles = (theme: ResolvedTheme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: theme.background,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 20,
+    },
+    card: {
+      width: "100%",
+      maxWidth: 360,
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(10, theme.radius),
+      borderWidth: 1,
+      borderColor: theme.border,
+      padding: 24,
+      alignItems: "center",
+    },
+    iconBox: {
+      width: 56,
+      height: 56,
+      borderRadius: Math.max(10, theme.radius),
+      backgroundColor: theme.primarySubtle,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 14,
+    },
+    title: {
+      fontSize: 18,
+      fontWeight: "700",
+      color: theme.text,
+      marginBottom: 6,
+    },
+    description: {
+      fontSize: 13,
+      color: theme.textMuted,
+      textAlign: "center",
+      lineHeight: 19,
+    },
+    pill: {
+      marginTop: 14,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    pillText: {
+      fontSize: 11,
+      fontWeight: "600",
+      color: theme.textMuted,
+    },
+  });
