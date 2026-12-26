@@ -177,7 +177,7 @@ export default function RolesDialog({
     >
       <div className="space-y-6">
         {/* Form */}
-        <form onSubmit={handleSave} className="space-y-4 rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-sidebar)] p-4">
+        <form onSubmit={handleSave} className="space-y-4 rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-text)]/[0.03] p-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="inline-flex items-center gap-2 text-sm font-medium text-[var(--nf-text)]">
               <Shield className="size-4 text-[var(--nf-primary)]" aria-hidden />

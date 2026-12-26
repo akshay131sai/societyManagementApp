@@ -118,7 +118,7 @@ function SidebarContent({
                     ? "cursor-not-allowed text-[var(--nf-text-subtle)]"
                     : isActive
                       ? "bg-[var(--nf-sidebar-active)] text-[var(--nf-primary)]"
-                      : "text-[var(--nf-sidebar-foreground)] hover:bg-[var(--nf-text)]/[0.06] hover:text-[var(--nf-text)]",
+                      : "text-[var(--nf-sidebar-foreground)] hover:bg-[var(--nf-sidebar-active)] hover:text-[var(--nf-primary)]",
                 )
               }
             >

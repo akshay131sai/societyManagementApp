@@ -36,6 +36,7 @@ import {
   NFTextarea,
 } from "@/components/nestflow/primitives";
 import { NodeEditor } from "@/features/billing/NodeEditor";
+import { TemplateAssignmentsCard } from "@/features/billing/TemplateAssignmentsCard";
 import {
   PRESETS,
   countNodes,
@@ -97,7 +98,7 @@ export default function BillBuilderPage() {
       try {
         const [f, flatPage] = await Promise.all([
           api.get<FieldSpec[]>("/billing/fields"),
-          api.get<Page<Flat>>("/flats", { limit: 50 }),
+          api.get<Page<Flat>>("/flats", { limit: 200 }),
         ]);
         setFields(f);
         setFlats(flatPage.items);
@@ -650,6 +651,15 @@ export default function BillBuilderPage() {
               )}
             </NFCardBody>
           </NFCard>
+
+          <TemplateAssignmentsCard
+            templateId={templateId}
+            assignments={template?.assignments ?? []}
+            flats={flats}
+            onChanged={(next) =>
+              setTemplate((prev) => (prev ? { ...prev, assignments: next } : prev))
+            }
+          />
 
           {editing && (
             <NFCard>
