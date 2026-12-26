@@ -115,6 +115,9 @@ export interface Society {
   timezone: string;
   status: SocietyStatus;
   total_flats: number;
+  water_auto_sync_enabled?: boolean;
+  electricity_auto_sync_enabled?: boolean;
+  gas_auto_sync_enabled?: boolean;
   locked_at: string | null;
   locked_reason: string | null;
   created_at: string;
@@ -144,6 +147,7 @@ export interface SocietyDetail extends Society {
   subscription: SocietySubscriptionSummary | null;
   admin_count: number;
   user_count: number;
+  logo_url?: string | null;
 }
 
 export interface SocietyProvisionResult {

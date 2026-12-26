@@ -8,14 +8,17 @@ society is resolved from the principal.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from app.api.deps import CentralSession, SuperAdmin, TenantManager
-from app.core.errors import NotFoundError
+from app.core.config import get_settings
+from app.core.errors import NestFlowError, NotFoundError, ValidationError
 from app.models.central import SocietyStatus
+from app.repositories.tenant import ThemeRepository
 from app.schemas.common import Envelope, Page, PageParams, ok
 from app.schemas.platform import (
     PlanCreate,
@@ -178,6 +181,15 @@ async def get_society(
     payload["registry"] = detail["registry"]
     payload["user_count"] = detail["user_count"]
     payload["admin_count"] = detail["admin_count"]
+    payload["logo_url"] = None
+    if detail["registry"] is not None:
+        try:
+            async with manager.session(society_id) as tenant:
+                theme_row = await ThemeRepository(tenant).get()
+                if theme_row is not None:
+                    payload["logo_url"] = theme_row.logo_url
+        except Exception:
+            payload["logo_url"] = None
     if (sub := detail["subscription"]) is not None:
         from datetime import date
 
@@ -207,6 +219,76 @@ async def update_society(
         society_id, body, principal, request_id=_rid(request)
     )
     return ok(SocietyRead.model_validate(society), message="Society updated.")
+
+
+_ALLOWED_LOGO_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
+_MAX_LOGO_BYTES = 2 * 1024 * 1024
+
+
+@router.post(
+    "/societies/{society_id}/logo",
+    response_model=Envelope[dict[str, str | None]],
+    summary="Upload a society logo (stored locally and saved in theme_settings)",
+)
+async def upload_society_logo(
+    society_id: uuid.UUID,
+    principal: SuperAdmin,
+    central: CentralSession,
+    manager: TenantManager,
+    file: Annotated[UploadFile, File(...)],
+) -> dict[str, Any]:
+    await SocietyService(central, manager).get(society_id)
+
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in _ALLOWED_LOGO_EXTS:
+        raise ValidationError("Logo must be a PNG, JPG, WEBP, or SVG image.")
+
+    data = await file.read()
+    if not data:
+        raise ValidationError("Uploaded file is empty.")
+    if len(data) > _MAX_LOGO_BYTES:
+        raise ValidationError("Logo must be 2 MB or smaller.")
+
+    settings = get_settings()
+    logos_dir = Path(settings.STORAGE_LOCAL_PATH) / "logos"
+    logos_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"{society_id}-{uuid.uuid4().hex[:8]}{ext}"
+    (logos_dir / filename).write_bytes(data)
+
+    public_url = f"{settings.STORAGE_PUBLIC_BASE_URL.rstrip('/')}/logos/{filename}"
+    try:
+        async with manager.session(society_id) as tenant:
+            theme_row = await ThemeRepository(tenant).get()
+            if theme_row is None:
+                raise NotFoundError("Society theme")
+            theme_row.logo_url = public_url
+            await tenant.commit()
+    except NestFlowError:
+        raise
+    except Exception as exc:
+        raise ValidationError("Could not save logo metadata to the society database.") from exc
+
+    return ok({"logo_url": public_url}, message="Logo uploaded.")
+
+
+@router.delete(
+    "/societies/{society_id}/logo",
+    response_model=Envelope[dict[str, str | None]],
+    summary="Remove a society logo",
+)
+async def delete_society_logo(
+    society_id: uuid.UUID,
+    principal: SuperAdmin,
+    central: CentralSession,
+    manager: TenantManager,
+) -> dict[str, Any]:
+    await SocietyService(central, manager).get(society_id)
+    async with manager.session(society_id) as tenant:
+        theme_row = await ThemeRepository(tenant).get()
+        if theme_row is not None:
+            theme_row.logo_url = None
+            await tenant.commit()
+    return ok({"logo_url": None}, message="Logo removed.")
 
 
 @router.post(

@@ -46,6 +46,13 @@ _SOCIETY_NAV: list[tuple[str, str, str, str, str | None]] = [
     ("family", "My Family", "UsersRound", "/app/family", Permission.FAMILY_MANAGE),
     ("users", "Users & Roles", "UserCog", "/app/users", Permission.USER_READ),
     (
+        "billing-master",
+        "Billing Master",
+        "BadgeIndianRupee",
+        "/app/billing-master",
+        Permission.BILLING_MANAGE_TEMPLATE,
+    ),
+    (
         "bill-builder",
         "Bill Builder",
         "Blocks",
@@ -56,6 +63,13 @@ _SOCIETY_NAV: list[tuple[str, str, str, str, str | None]] = [
     ("payments", "Payments", "Wallet", "/app/payments", Permission.PAYMENT_READ),
     ("water", "Water", "Droplets", "/app/water", Permission.WATER_READ),
     ("electricity", "Electricity", "Zap", "/app/electricity", Permission.ELECTRICITY_READ),
+    (
+        "utility-integrations",
+        "Utility Sync",
+        "Plug",
+        "/app/utility-integrations",
+        Permission.SOCIETY_SETTINGS_MANAGE,
+    ),
     ("parking", "Parking", "SquareParking", "/app/parking", Permission.PARKING_READ),
     ("vehicles", "Vehicles", "Car", "/app/vehicles", Permission.VEHICLE_READ),
     ("pets", "Pets", "PawPrint", "/app/pets", Permission.PET_READ),
@@ -79,9 +93,9 @@ _LIVE_KEYS = frozenset(
         # Phase 2
         "buildings", "flats", "residents", "family",
         # Phase 3
-        "bill-builder", "bills",
+        "billing-master", "bill-builder", "bills",
         # Phase 4
-        "payments", "water", "electricity", "parking", "vehicles", "pets",
+        "payments", "water", "electricity", "utility-integrations", "parking", "vehicles", "pets",
         # Phase 5
         "complaints", "maintenance", "housekeeping", "security", "visitors",
         "notices", "amenities",

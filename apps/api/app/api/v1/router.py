@@ -18,6 +18,7 @@ from app.api.v1 import (
     society,
     structure,
     utilities,
+    utility_integrations,
 )
 
 api_router = APIRouter()
@@ -29,6 +30,7 @@ api_router.include_router(society.router)
 api_router.include_router(structure.router)
 api_router.include_router(billing.router)
 api_router.include_router(utilities.router)
+api_router.include_router(utility_integrations.router)
 api_router.include_router(operations.router)
 api_router.include_router(community.router)
 api_router.include_router(notifications.router)
