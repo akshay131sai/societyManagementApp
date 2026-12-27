@@ -145,6 +145,44 @@ class BroadcastRequest(BaseModel):
     link: str | None = Field(default="/app/notices", max_length=500)
 
 
+class TestPushRequest(BaseModel):
+    target: str = Field(default="self", pattern=r"^(self|all)$")
+    title: str | None = Field(default=None, max_length=200)
+    body: str | None = Field(default=None, max_length=1000)
+
+
+@router.get(
+    "/notifications/push-status",
+    response_model=Envelope[dict[str, Any]],
+    summary="Firebase FCM HTTP v1 status and registered device token counts",
+)
+async def push_status(
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.NOTIFICATION_READ))
+    ],
+) -> dict[str, Any]:
+    from app.services.push import active_tokens_for_users, fcm_status
+
+    status = fcm_status()
+    own_tokens = await active_tokens_for_users(tenant, [principal.tenant_user_id])
+    society_tokens = (
+        await active_tokens_for_users(tenant, None)
+        if principal.has(Permission.NOTIFICATION_SEND)
+        else []
+    )
+    return ok(
+        {
+            "fcm_configured": bool(status.get("configured")),
+            "fcm_project_id": status.get("project_id"),
+            "fcm_source": status.get("source"),
+            "fcm_error": status.get("error"),
+            "own_devices": len(own_tokens),
+            "society_devices": len(society_tokens),
+        }
+    )
+
+
 @router.post(
     "/notifications/push-tokens",
     response_model=Envelope[dict[str, Any]],
@@ -222,23 +260,68 @@ async def run_vaccination_reminders(
 
 @router.post(
     "/notifications/test-push",
-    response_model=Envelope[dict[str, int]],
-    summary="Send a test notification to the signed-in user (desktop + mobile)",
+    response_model=Envelope[dict[str, Any]],
+    summary="Send a test notification to yourself or all society members (desktop + FCM/Expo mobile)",
 )
 async def test_push_notification(
     tenant: TenantSession,
     principal: Annotated[
         Principal, Depends(require_permission(Permission.NOTIFICATION_READ))
     ],
+    payload: TestPushRequest | None = None,
 ) -> dict[str, Any]:
-    count = await NotificationService(tenant).notify(
-        [principal.tenant_user_id],
-        category="system.test",
-        title="NestFlow Test Notification",
-        body="Push notifications are enabled and working on your device!",
-        link="/app/dashboard",
+    from app.core.errors import ResourceForbiddenError
+    from app.services.push import active_tokens_for_users, fcm_status, send_expo_push
+
+    req = payload or TestPushRequest()
+    title = (req.title or "").strip() or "NestFlow Test Notification"
+    body = (req.body or "").strip() or (
+        "Firebase FCM / Expo push notifications are enabled and working!"
     )
-    return ok({"recipients": count}, "Test notification sent.")
+
+    if req.target == "all":
+        if not principal.has(Permission.NOTIFICATION_SEND):
+            raise ResourceForbiddenError("Only admins can send a test push to all members.")
+        recipients = await NotificationService(tenant).broadcast_with_inbox(
+            title=title,
+            body=body,
+            link="/app/dashboard",
+            exclude=None,
+            dispatch_push=False,
+        )
+        tokens = await active_tokens_for_users(tenant, None)
+    else:
+        recipients = await NotificationService(tenant).notify(
+            [principal.tenant_user_id],
+            category="system.test",
+            title=title,
+            body=body,
+            link="/app/dashboard",
+            dispatch_push=False,
+        )
+        tokens = await active_tokens_for_users(tenant, [principal.tenant_user_id])
+
+    push_result = await send_expo_push(
+        tokens,
+        title=title,
+        body=body,
+        data={"link": "/app/dashboard", "category": "system.test"},
+        society_id=principal.society_id,
+    )
+    status = fcm_status()
+    return ok(
+        {
+            "recipients": recipients,
+            "target": req.target,
+            "devices_targeted": len(tokens),
+            "expo_sent": push_result.get("expo_sent", 0),
+            "fcm_sent": push_result.get("fcm_sent", 0),
+            "failed": push_result.get("failed", 0),
+            "fcm_configured": bool(status.get("configured")),
+            "fcm_project_id": status.get("project_id"),
+        },
+        "Test push notification sent.",
+    )
 
 
 @router.get(

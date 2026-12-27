@@ -1,4 +1,5 @@
 import {
+  BellRing,
   Building,
   CalendarClock,
   Check,
@@ -59,6 +60,43 @@ export default function SocietyDashboardPage() {
   const firstName = principal?.display_name.split(" ")[0] ?? "there";
   const canManageUsers = hasPermission(principal, "user.read");
   const canTheme = hasPermission(principal, "theme.update");
+  const canPush = hasPermission(principal, "notification.read");
+
+  const [testPushBusy, setTestPushBusy] = React.useState(false);
+  const [testPushMsg, setTestPushMsg] = React.useState<string | null>(null);
+
+  async function handleTestPush() {
+    setTestPushBusy(true);
+    setTestPushMsg(null);
+    try {
+      const res = await api.post<{
+        recipients: number;
+        devices_targeted: number;
+        expo_sent: number;
+        fcm_sent: number;
+        failed: number;
+        fcm_configured: boolean;
+        fcm_project_id: string | null;
+      }>("/notifications/test-push", { target: "self" });
+      setTestPushMsg(
+        `Test push sent! FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"} · Users: ${res.recipients} · Devices: ${res.devices_targeted} (FCM: ${res.fcm_sent}, Expo: ${res.expo_sent}, failed: ${res.failed})`,
+      );
+      if (
+        typeof window !== "undefined" &&
+        "Notification" in window &&
+        window.Notification.permission === "granted"
+      ) {
+        new window.Notification("NestFlow Test Notification", {
+          body: `Firebase FCM (${res.fcm_project_id ?? "local"}) test succeeded!`,
+          icon: "/favicon.svg",
+        });
+      }
+    } catch (e) {
+      setTestPushMsg(e instanceof Error ? e.message : "Could not send test push.");
+    } finally {
+      setTestPushBusy(false);
+    }
+  }
 
   return (
     <>
@@ -68,15 +106,38 @@ export default function SocietyDashboardPage() {
           society ? `${society.name} · ${society.city}, ${society.state}` : "Your society at a glance"
         }
         actions={
-          canTheme ? (
-            <NFButton variant="secondary" asChild>
-              <Link to="/app/appearance">
-                <Palette /> Appearance
-              </Link>
-            </NFButton>
-          ) : undefined
+          <div className="flex flex-wrap gap-2">
+            {canPush && (
+              <NFButton loading={testPushBusy} onClick={() => void handleTestPush()}>
+                <BellRing /> Test Push Notification
+              </NFButton>
+            )}
+            {canTheme && (
+              <NFButton variant="secondary" asChild>
+                <Link to="/app/appearance">
+                  <Palette /> Appearance
+                </Link>
+              </NFButton>
+            )}
+          </div>
         }
       />
+
+      {testPushMsg && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-3 rounded-[var(--nf-radius)] border border-[var(--nf-primary)]/30 bg-[var(--nf-primary-subtle)] px-4 py-2.5 text-[13px] text-[var(--nf-text)]"
+        >
+          <span>{testPushMsg}</span>
+          <button
+            type="button"
+            onClick={() => setTestPushMsg(null)}
+            className="text-xs font-semibold text-[var(--nf-primary)]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {subscription?.is_trial && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--nf-radius)] border border-[var(--nf-info)]/25 bg-[var(--nf-info-subtle)] p-4">

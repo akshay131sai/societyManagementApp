@@ -111,6 +111,7 @@ class NotificationService:
         payload: dict[str, Any] | None = None,
         exclude: uuid.UUID | None = None,
         event_type: str = "notification",
+        dispatch_push: bool = True,
     ) -> int:
         """Write one notification per recipient and queue the realtime nudge.
 
@@ -158,19 +159,20 @@ class NotificationService:
                 )
             ],
         )
-        # Also dispatch native mobile Expo push notifications asynchronously.
-        try:
-            tokens = await active_tokens_for_users(self.tenant, recipients)
-            if tokens:
-                schedule_push(
-                    tokens,
-                    title=title,
-                    body=body,
-                    data={"category": category, "link": link, **(payload or {})},
-                    society_id=self.tenant.info.get("society_id"),
-                )
-        except Exception:
-            log.warning("notification.push_schedule_failed", category=category)
+        # Also dispatch native mobile Expo / FCM push notifications asynchronously.
+        if dispatch_push:
+            try:
+                tokens = await active_tokens_for_users(self.tenant, recipients)
+                if tokens:
+                    schedule_push(
+                        tokens,
+                        title=title,
+                        body=body,
+                        data={"category": category, "link": link, **(payload or {})},
+                        society_id=self.tenant.info.get("society_id"),
+                    )
+            except Exception:
+                log.warning("notification.push_schedule_failed", category=category)
         log.info("notification.sent", category=category, recipients=len(recipients))
         return len(recipients)
 
@@ -227,6 +229,7 @@ class NotificationService:
         body: str | None = None,
         link: str | None = None,
         exclude: uuid.UUID | None = None,
+        dispatch_push: bool = True,
     ) -> int:
         """Society-wide announcement saved in every active user's inbox + pushed."""
         user_ids = list(
@@ -241,6 +244,7 @@ class NotificationService:
             body=body,
             link=link,
             exclude=exclude,
+            dispatch_push=dispatch_push,
         )
 
     async def register_push_token(

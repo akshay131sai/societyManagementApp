@@ -245,13 +245,21 @@ export function ProfileScreen({
     }
   };
 
-  const handleTestPush = async () => {
+  const handleTestPush = async (target: "self" | "all" = "self") => {
     setSendingTestPush(true);
     try {
-      await api.post<{ recipients: number }>("/notifications/test-push");
+      const res = await api.post<{
+        recipients: number;
+        devices_targeted: number;
+        expo_sent: number;
+        fcm_sent: number;
+        failed: number;
+        fcm_configured: boolean;
+        fcm_project_id: string | null;
+      }>("/notifications/test-push", { target });
       Alert.alert(
-        "Test Notification Sent",
-        "Check your desktop browser and mobile notification tray.",
+        "Test Push Sent",
+        `FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"}\nUsers: ${res.recipients} · Devices: ${res.devices_targeted}\nFCM sent: ${res.fcm_sent} · Expo sent: ${res.expo_sent} · Failed: ${res.failed}`,
       );
     } catch (e) {
       Alert.alert("Failed", e instanceof ApiError ? e.message : "Could not send test push.");
@@ -484,16 +492,27 @@ export function ProfileScreen({
             <Pressable
               style={[styles.notifSecondaryBtn, sendingTestPush && { opacity: 0.6 }]}
               disabled={sendingTestPush}
-              onPress={() => void handleTestPush()}
+              onPress={() => void handleTestPush("self")}
             >
               <Ionicons name="paper-plane-outline" size={16} color={theme.primary} />
               <Text style={styles.mediaQuickText}>
-                {sendingTestPush ? "Sending…" : "Send Test Push"}
+                {sendingTestPush ? "Sending…" : "Send Test Push (My Devices)"}
               </Text>
             </Pressable>
 
             {canBroadcast ? (
               <>
+                <Pressable
+                  style={[styles.notifSecondaryBtn, sendingTestPush && { opacity: 0.6 }]}
+                  disabled={sendingTestPush}
+                  onPress={() => void handleTestPush("all")}
+                >
+                  <Ionicons name="notifications-outline" size={16} color={theme.primary} />
+                  <Text style={styles.mediaQuickText}>
+                    {sendingTestPush ? "Sending…" : "Test Push (All Members)"}
+                  </Text>
+                </Pressable>
+
                 <Pressable
                   style={styles.notifPrimaryBtn}
                   onPress={() => {

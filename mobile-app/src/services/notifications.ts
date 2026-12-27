@@ -171,15 +171,21 @@ export async function registerForPushNotificationsAsync(
         ? await Notifications.getExpoPushTokenAsync({ projectId })
         : await Notifications.getExpoPushTokenAsync();
       token = tokenRes.data;
-    } catch (err) {
-      return {
-        token: null,
-        status: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Could not obtain Expo push token (check EAS projectId / Expo Go).",
-      };
+    } catch (expoErr) {
+      // Fall back to a native FCM / APNs device token when no EAS projectId is configured.
+      try {
+        const deviceRes = await Notifications.getDevicePushTokenAsync();
+        token = String(deviceRes.data);
+      } catch {
+        return {
+          token: null,
+          status: "error",
+          message:
+            expoErr instanceof Error
+              ? expoErr.message
+              : "Could not obtain Expo/FCM push token (use a development build on Android).",
+        };
+      }
     }
 
     await api.post("/notifications/push-tokens", {

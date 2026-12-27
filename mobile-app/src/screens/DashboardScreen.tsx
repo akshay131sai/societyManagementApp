@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -506,8 +507,43 @@ export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
               onPress={() => onNavigate("flats")}
               styles={styles}
               theme={theme}
-              isLast
             />
+            {me.principal.permissions.includes("notification.read") ? (
+              <QuickLink
+                icon="notifications-outline"
+                color={theme.warning}
+                bg={theme.warningSubtle}
+                title="Test Push Notification"
+                hint="Verify Firebase FCM & Expo push delivery now"
+                onPress={() => {
+                  void api
+                    .post<{
+                      recipients: number;
+                      devices_targeted: number;
+                      expo_sent: number;
+                      fcm_sent: number;
+                      failed: number;
+                      fcm_configured: boolean;
+                      fcm_project_id: string | null;
+                    }>("/notifications/test-push", { target: "self" })
+                    .then((res) =>
+                      Alert.alert(
+                        "Test Push Sent",
+                        `FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"}\nUsers: ${res.recipients} · Devices: ${res.devices_targeted}\nFCM sent: ${res.fcm_sent} · Expo sent: ${res.expo_sent} · Failed: ${res.failed}`,
+                      ),
+                    )
+                    .catch((e) =>
+                      Alert.alert(
+                        "Test Push Failed",
+                        e instanceof Error ? e.message : "Could not send test push.",
+                      ),
+                    );
+                }}
+                styles={styles}
+                theme={theme}
+                isLast
+              />
+            ) : null}
           </View>
         </>
       )}

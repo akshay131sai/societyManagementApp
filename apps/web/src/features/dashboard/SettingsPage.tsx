@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { BellRing, Check, Send } from "lucide-react";
 import * as React from "react";
 import { useForm } from "react-hook-form";
 
@@ -25,6 +25,56 @@ export default function SettingsPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
+  const [pushInfo, setPushInfo] = React.useState<{
+    fcm_configured: boolean;
+    fcm_project_id: string | null;
+    fcm_source: string | null;
+    own_devices: number;
+    society_devices: number;
+  } | null>(null);
+  const [testPushBusy, setTestPushBusy] = React.useState(false);
+  const [testPushMsg, setTestPushMsg] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    api
+      .get<{
+        fcm_configured: boolean;
+        fcm_project_id: string | null;
+        fcm_source: string | null;
+        own_devices: number;
+        society_devices: number;
+      }>("/notifications/push-status")
+      .then(setPushInfo)
+      .catch(() => undefined);
+  }, []);
+
+  async function sendTestPush(target: "self" | "all") {
+    setTestPushBusy(true);
+    setTestPushMsg(null);
+    try {
+      const res = await api.post<{
+        recipients: number;
+        devices_targeted: number;
+        expo_sent: number;
+        fcm_sent: number;
+        failed: number;
+        fcm_project_id: string | null;
+      }>("/notifications/test-push", { target });
+      setTestPushMsg(
+        `Sent to ${res.recipients} user(s) · ${res.devices_targeted} mobile device(s) (FCM: ${res.fcm_sent}, Expo: ${res.expo_sent}, failed: ${res.failed}).`,
+      );
+      if (typeof window !== "undefined" && "Notification" in window && window.Notification.permission === "granted") {
+        new window.Notification("NestFlow Test Push Notification", {
+          body: `Firebase FCM (${res.fcm_project_id ?? "local"}) test triggered by admin.`,
+          icon: "/favicon.svg",
+        });
+      }
+    } catch (e) {
+      setTestPushMsg(e instanceof ApiError ? e.message : "Could not send test push notification.");
+    } finally {
+      setTestPushBusy(false);
+    }
+  }
 
   const {
     register,
@@ -251,6 +301,65 @@ export default function SettingsPage() {
                 {...register("late_fee_grace_days")}
               />
             </NFField>
+          </NFCardBody>
+        </NFCard>
+
+        <NFCard>
+          <NFCardHeader
+            title="Firebase Push Notifications (FCM v1)"
+            description="Test desktop + mobile push notifications delivered through Firebase Cloud Messaging and Expo Push."
+          />
+          <NFCardBody className="space-y-4">
+            <dl className="grid gap-3 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-[var(--nf-text-muted)]">FCM Status</dt>
+                <dd
+                  className={`mt-0.5 font-semibold ${
+                    pushInfo?.fcm_configured
+                      ? "text-[var(--nf-success)]"
+                      : "text-[var(--nf-warning)]"
+                  }`}
+                >
+                  {pushInfo?.fcm_configured ? "Configured" : "Not configured"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--nf-text-muted)]">Firebase Project</dt>
+                <dd className="mt-0.5 font-mono text-xs font-medium text-[var(--nf-text)]">
+                  {pushInfo?.fcm_project_id ?? "—"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--nf-text-muted)]">Registered Devices</dt>
+                <dd className="mt-0.5 font-medium text-[var(--nf-text)]">
+                  {pushInfo ? `${pushInfo.society_devices} total (${pushInfo.own_devices} yours)` : "—"}
+                </dd>
+              </div>
+            </dl>
+
+            {testPushMsg && (
+              <p className="rounded-[var(--nf-radius-sm)] bg-[var(--nf-primary-subtle)] px-3 py-2 text-xs text-[var(--nf-primary)]">
+                {testPushMsg}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <NFButton
+                type="button"
+                loading={testPushBusy}
+                onClick={() => void sendTestPush("self")}
+              >
+                <BellRing className="size-4" /> Test Push (My Devices)
+              </NFButton>
+              <NFButton
+                type="button"
+                variant="secondary"
+                loading={testPushBusy}
+                onClick={() => void sendTestPush("all")}
+              >
+                <Send className="size-4" /> Test Push (All Members)
+              </NFButton>
+            </div>
           </NFCardBody>
         </NFCard>
 

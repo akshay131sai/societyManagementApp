@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     FIREBASE_CLIENT_EMAIL: str | None = None
     FIREBASE_PRIVATE_KEY: str | None = None
     FIREBASE_CHECK_REVOKED: bool = True
+    FCM_CREDENTIALS_PATH: str | None = None
+    """Optional path to a Firebase service account JSON for FCM HTTP v1 push."""
 
     # --- CORS ----------------------------------------------------------------
     # NoDecode: keep pydantic-settings from JSON-decoding the dotenv value so

@@ -38,12 +38,20 @@ export default function NotificationBell() {
     supportsDesktopNotifications() ? window.Notification.permission : "denied",
   );
 
-  // Broadcast modal state
+  // Broadcast & Test Push modal state
   const [broadcastOpen, setBroadcastOpen] = React.useState(false);
   const [bcTitle, setBcTitle] = React.useState("");
   const [bcBody, setBcBody] = React.useState("");
   const [bcSending, setBcSending] = React.useState(false);
   const [bcStatus, setBcStatus] = React.useState<string | null>(null);
+  const [testBusy, setTestBusy] = React.useState(false);
+  const [testStatus, setTestStatus] = React.useState<string | null>(null);
+  const [fcmInfo, setFcmInfo] = React.useState<{
+    fcm_configured: boolean;
+    fcm_project_id: string | null;
+    own_devices: number;
+    society_devices: number;
+  } | null>(null);
 
   const navigate = useNavigate();
   const panelRef = React.useRef<HTMLDivElement>(null);
@@ -114,6 +122,49 @@ export default function NotificationBell() {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+
+  React.useEffect(() => {
+    if (!open || !enabled) return;
+    api
+      .get<{
+        fcm_configured: boolean;
+        fcm_project_id: string | null;
+        own_devices: number;
+        society_devices: number;
+      }>("/notifications/push-status")
+      .then(setFcmInfo)
+      .catch(() => undefined);
+  }, [open, enabled]);
+
+  async function runTestPush(target: "self" | "all") {
+    setTestBusy(true);
+    setTestStatus(null);
+    try {
+      const res = await api.post<{
+        recipients: number;
+        devices_targeted: number;
+        expo_sent: number;
+        fcm_sent: number;
+        failed: number;
+        fcm_configured: boolean;
+        fcm_project_id: string | null;
+      }>("/notifications/test-push", { target });
+      setTestStatus(
+        `Sent to ${res.recipients} user(s) · ${res.devices_targeted} device(s) (FCM: ${res.fcm_sent}, Expo: ${res.expo_sent}, failed: ${res.failed})`,
+      );
+      if (supportsDesktopNotifications() && window.Notification.permission === "granted") {
+        new window.Notification("NestFlow Test Notification", {
+          body: `Desktop + FCM push test (${res.fcm_project_id ?? "local"}) succeeded!`,
+          icon: "/favicon.svg",
+        });
+      }
+      refresh();
+    } catch (err) {
+      setTestStatus(err instanceof ApiError ? err.message : "Could not send test push.");
+    } finally {
+      setTestBusy(false);
+    }
+  }
 
   if (!enabled) return null;
 
@@ -213,6 +264,15 @@ export default function NotificationBell() {
               />
             </div>
             <div className="flex items-center gap-1">
+              <NFButton
+                variant="ghost"
+                size="sm"
+                loading={testBusy}
+                onClick={() => void runTestPush("self")}
+                title="Send a test push notification to your devices"
+              >
+                <BellRing className="size-3.5" /> Test
+              </NFButton>
               {canBroadcast && (
                 <NFButton
                   variant="ghost"
@@ -233,6 +293,30 @@ export default function NotificationBell() {
               )}
             </div>
           </div>
+
+          {fcmInfo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nf-border)] bg-[var(--nf-background)] px-4 py-1.5 text-[11px] text-[var(--nf-text-muted)]">
+              <span>
+                FCM:{" "}
+                <strong className={fcmInfo.fcm_configured ? "text-[var(--nf-success)]" : "text-[var(--nf-warning)]"}>
+                  {fcmInfo.fcm_configured
+                    ? `Ready (${fcmInfo.fcm_project_id})`
+                    : "Not configured"}
+                </strong>
+              </span>
+              <span>
+                {canBroadcast
+                  ? `${fcmInfo.society_devices} registered device(s)`
+                  : `${fcmInfo.own_devices} device(s)`}
+              </span>
+            </div>
+          )}
+
+          {testStatus && (
+            <div className="border-b border-[var(--nf-border)] bg-[var(--nf-primary-subtle)] px-4 py-2 text-[11px] text-[var(--nf-primary)]">
+              {testStatus}
+            </div>
+          )}
 
           {supportsDesktopNotifications() && desktopPerm !== "granted" && (
             <div className="flex items-center justify-between gap-2 border-b border-[var(--nf-border)] bg-[var(--nf-primary-subtle)] px-4 py-2 text-xs">
