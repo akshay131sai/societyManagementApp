@@ -1,38 +1,50 @@
 /**
- * The bell, its badge and its menu.
+ * The bell, its badge, desktop push notifications, and admin broadcast modal.
  *
  * One request fills all three (`/notifications/feed` returns the items and the
  * unread count together), so the badge can never disagree with the list a
  * second after the user opens it.
- *
- * The socket only ever *invalidates*: an incoming event refetches the feed
- * rather than trying to splice a notification into local state. A list built by
- * merging pushes drifts from the server the first time one is missed, and this
- * one cannot.
  */
 
-import { Bell, Check, Inbox } from "lucide-react";
+import { Bell, BellRing, Check, Inbox, Megaphone, Send } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
 
-import { NFButton } from "@/components/nestflow/primitives";
+import { NFDialog } from "@/components/nestflow/data";
+import { NFButton, NFField, NFInput, NFTextarea } from "@/components/nestflow/primitives";
 import { useRealtime } from "@/hooks/useRealtime";
-import { api } from "@/services/api";
+import { ApiError, api } from "@/services/api";
 import { useAppSelector } from "@/store";
-import type { NotificationFeed } from "@/types";
+import type { NotificationFeed, RealtimeMessage } from "@/types";
 import { cn } from "@/utils/cn";
 import { formatRelative } from "@/utils/format";
 import { hasPermission } from "@/utils/permissions";
 
 const EMPTY: NotificationFeed = { items: [], unread: 0, total: 0 };
 
+function supportsDesktopNotifications(): boolean {
+  return typeof window !== "undefined" && "Notification" in window;
+}
+
 export default function NotificationBell() {
   const principal = useAppSelector((s) => s.auth.principal);
   const enabled = hasPermission(principal, "notification.read");
+  const canBroadcast = hasPermission(principal, "notification.send");
 
   const [feed, setFeed] = React.useState<NotificationFeed>(EMPTY);
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [desktopPerm, setDesktopPerm] = React.useState<NotificationPermission>(() =>
+    supportsDesktopNotifications() ? window.Notification.permission : "denied",
+  );
+
+  // Broadcast modal state
+  const [broadcastOpen, setBroadcastOpen] = React.useState(false);
+  const [bcTitle, setBcTitle] = React.useState("");
+  const [bcBody, setBcBody] = React.useState("");
+  const [bcSending, setBcSending] = React.useState(false);
+  const [bcStatus, setBcStatus] = React.useState<string | null>(null);
+
   const navigate = useNavigate();
   const panelRef = React.useRef<HTMLDivElement>(null);
 
@@ -46,22 +58,47 @@ export default function NotificationBell() {
 
   React.useEffect(refresh, [refresh]);
 
+  const handleIncoming = React.useCallback(
+    (message: RealtimeMessage) => {
+      refresh();
+      // Show a native OS Desktop Notification whenever permitted!
+      if (supportsDesktopNotifications() && window.Notification.permission === "granted") {
+        const data = (message.data ?? {}) as {
+          title?: string;
+          body?: string | null;
+          link?: string | null;
+        };
+        const title = data.title || "NestFlow Update";
+        try {
+          const n = new window.Notification(title, {
+            body: data.body || undefined,
+            icon: "/favicon.svg",
+          });
+          n.onclick = () => {
+            window.focus();
+            if (data.link) navigate(data.link);
+            n.close();
+          };
+        } catch {
+          // ignore browsers that require ServiceWorkerRegistration
+        }
+      }
+    },
+    [refresh, navigate],
+  );
+
   const { connected } = useRealtime({
     enabled,
-    onNotification: refresh,
+    onNotification: handleIncoming,
     onReconnect: refresh,
   });
 
-  // Without a socket the badge would be as stale as the last page load, so
-  // fall back to a slow poll rather than showing a number nobody can trust.
   React.useEffect(() => {
     if (!enabled || connected) return;
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
   }, [enabled, connected, refresh]);
 
-  // Close on an outside click or Escape. Radix is not used here because the
-  // panel is a plain popover, not a focus-trapping dialog.
   React.useEffect(() => {
     if (!open) return;
     function onPointer(event: MouseEvent) {
@@ -80,6 +117,18 @@ export default function NotificationBell() {
 
   if (!enabled) return null;
 
+  async function enableDesktopAlerts() {
+    if (!supportsDesktopNotifications()) return;
+    const perm = await window.Notification.requestPermission();
+    setDesktopPerm(perm);
+    if (perm === "granted") {
+      new window.Notification("NestFlow Desktop Alerts Enabled", {
+        body: "You will now receive instant visitor, notice, broadcast & vaccination reminders.",
+        icon: "/favicon.svg",
+      });
+    }
+  }
+
   async function markAllRead() {
     setBusy(true);
     try {
@@ -97,6 +146,28 @@ export default function NotificationBell() {
       refresh();
     }
     if (link) navigate(link);
+  }
+
+  async function sendBroadcast(e: React.FormEvent) {
+    e.preventDefault();
+    if (!bcTitle.trim() || !bcBody.trim()) return;
+    setBcSending(true);
+    setBcStatus(null);
+    try {
+      const res = await api.post<{ recipients: number }>("/notifications/broadcast", {
+        title: bcTitle.trim(),
+        body: bcBody.trim(),
+        link: "/app/notices",
+      });
+      setBcStatus(`Broadcast sent to ${res.recipients} member(s).`);
+      setBcTitle("");
+      setBcBody("");
+      refresh();
+    } catch (err) {
+      setBcStatus(err instanceof ApiError ? err.message : "Could not send broadcast.");
+    } finally {
+      setBcSending(false);
+    }
   }
 
   const badge = feed.unread > 99 ? "99+" : String(feed.unread);
@@ -127,7 +198,7 @@ export default function NotificationBell() {
         <div
           role="dialog"
           aria-label="Notifications"
-          className="absolute right-0 z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)] nf-shadow-lg"
+          className="absolute right-0 z-40 mt-2 w-[min(23rem,calc(100vw-2rem))] overflow-hidden rounded-[var(--nf-radius-lg)] border border-[var(--nf-border)] bg-[var(--nf-surface)] nf-shadow-lg"
         >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--nf-border)] px-4 py-3">
             <div className="flex items-center gap-2">
@@ -141,51 +212,82 @@ export default function NotificationBell() {
                 aria-hidden
               />
             </div>
-            {feed.unread > 0 && (
-              <NFButton variant="ghost" size="sm" onClick={markAllRead} loading={busy}>
-                <Check /> Mark all read
-              </NFButton>
-            )}
+            <div className="flex items-center gap-1">
+              {canBroadcast && (
+                <NFButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setOpen(false);
+                    setBcStatus(null);
+                    setBroadcastOpen(true);
+                  }}
+                >
+                  <Megaphone className="size-3.5" /> Broadcast
+                </NFButton>
+              )}
+              {feed.unread > 0 && (
+                <NFButton variant="ghost" size="sm" onClick={markAllRead} loading={busy}>
+                  <Check /> Read all
+                </NFButton>
+              )}
+            </div>
           </div>
+
+          {supportsDesktopNotifications() && desktopPerm !== "granted" && (
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--nf-border)] bg-[var(--nf-primary-subtle)] px-4 py-2 text-xs">
+              <span className="flex items-center gap-1.5 text-[var(--nf-text)]">
+                <BellRing className="size-3.5 text-[var(--nf-primary)]" />
+                {desktopPerm === "denied"
+                  ? "Desktop alerts blocked in browser"
+                  : "Enable desktop push alerts"}
+              </span>
+              {desktopPerm !== "denied" && (
+                <NFButton size="sm" onClick={() => void enableDesktopAlerts()}>
+                  Enable
+                </NFButton>
+              )}
+            </div>
+          )}
 
           <div className="nf-scroll max-h-[26rem] overflow-y-auto">
             {feed.items.length === 0 ? (
               <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
                 <Inbox className="size-6 text-[var(--nf-text-subtle)]" aria-hidden />
                 <p className="text-[13px] text-[var(--nf-text-muted)]">
-                  Nothing yet. Complaints, visitors and bookings show up here.
+                  Nothing yet. Visitors, vaccinations, notices &amp; broadcasts show up here.
                 </p>
               </div>
             ) : (
               <ul className="divide-y divide-[var(--nf-border)]">
-                {feed.items.map((n) => (
-                  <li key={n.id}>
+                {feed.items.map((item) => (
+                  <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => openNotification(n.id, n.link, n.is_read)}
+                      onClick={() => void openNotification(item.id, item.link, item.is_read)}
                       className={cn(
-                        "flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-[var(--nf-primary-subtle)]",
-                        !n.is_read && "bg-[var(--nf-primary-subtle)]/40",
+                        "flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors hover:bg-[var(--nf-background)]",
+                        !item.is_read && "bg-[var(--nf-primary-subtle)]/40",
                       )}
                     >
                       <span
                         className={cn(
-                          "mt-1.5 size-1.5 shrink-0 rounded-full",
-                          n.is_read ? "bg-transparent" : "bg-[var(--nf-primary)]",
+                          "mt-1.5 size-2 shrink-0 rounded-full",
+                          item.is_read ? "bg-transparent" : "bg-[var(--nf-primary)]",
                         )}
                         aria-hidden
                       />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13px] font-medium text-[var(--nf-text)]">
-                          {n.title}
+                          {item.title}
                         </span>
-                        {n.body && (
-                          <span className="mt-0.5 block truncate text-xs text-[var(--nf-text-muted)]">
-                            {n.body}
+                        {item.body && (
+                          <span className="mt-0.5 line-clamp-2 block text-[12px] text-[var(--nf-text-muted)]">
+                            {item.body}
                           </span>
                         )}
                         <span className="mt-1 block text-[11px] text-[var(--nf-text-subtle)]">
-                          {formatRelative(n.created_at)}
+                          {formatRelative(item.created_at)}
                         </span>
                       </span>
                     </button>
@@ -194,16 +296,52 @@ export default function NotificationBell() {
               </ul>
             )}
           </div>
-
-          {feed.total > feed.items.length && (
-            <div className="border-t border-[var(--nf-border)] px-4 py-2.5 text-center">
-              <span className="text-[11px] text-[var(--nf-text-subtle)]">
-                Showing the latest {feed.items.length} of {feed.total}
-              </span>
-            </div>
-          )}
         </div>
       )}
+
+      <NFDialog
+        open={broadcastOpen}
+        onOpenChange={setBroadcastOpen}
+        title="Send broadcast notification"
+        description="Delivers an instant push notification to every member on desktop and mobile."
+        footer={
+          <NFButton variant="secondary" onClick={() => setBroadcastOpen(false)}>
+            Close
+          </NFButton>
+        }
+      >
+        <form onSubmit={(e) => void sendBroadcast(e)} className="space-y-4">
+          {bcStatus && (
+            <p className="rounded-[var(--nf-radius-sm)] bg-[var(--nf-primary-subtle)] px-3 py-2 text-xs text-[var(--nf-primary)]">
+              {bcStatus}
+            </p>
+          )}
+          <NFField label="Title" htmlFor="bc-title" required>
+            <NFInput
+              id="bc-title"
+              value={bcTitle}
+              onChange={(e) => setBcTitle(e.target.value)}
+              placeholder="e.g. Water Supply Maintenance Tomorrow"
+              required
+            />
+          </NFField>
+          <NFField label="Message" htmlFor="bc-body" required>
+            <NFTextarea
+              id="bc-body"
+              rows={3}
+              value={bcBody}
+              onChange={(e) => setBcBody(e.target.value)}
+              placeholder="Water supply will be paused from 10 AM to 1 PM."
+              required
+            />
+          </NFField>
+          <div className="flex justify-end">
+            <NFButton type="submit" loading={bcSending}>
+              <Send className="size-4" /> Send to all members
+            </NFButton>
+          </div>
+        </form>
+      </NFDialog>
     </div>
   );
 }

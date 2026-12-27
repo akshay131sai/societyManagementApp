@@ -440,11 +440,13 @@ export default function FlatsPage() {
   return (
     <>
       <NFPageHeader
-        title="Flats"
+        title={canSeeSocietyTotals ? "Flats" : "My Flat"}
         description={
           canSeeSocietyTotals
             ? "Every flat in the society, with its area, type and occupancy."
-            : "Your flat, with its area, type and occupancy."
+            : principal?.flat_numbers?.length
+              ? `You are assigned to Flat ${principal.flat_numbers.join(", ")}.`
+              : "Your flat, with its area, type and occupancy."
         }
         actions={
           canManage && !noStructure ? (
@@ -465,6 +467,20 @@ export default function FlatsPage() {
           ) : undefined
         }
       />
+
+      {!canSeeSocietyTotals && principal?.flat_numbers?.length ? (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--nf-radius)] border border-[var(--nf-primary)]/25 bg-[var(--nf-primary-subtle)] px-4 py-3 text-sm">
+          <span className="font-semibold text-[var(--nf-primary)]">
+            {(principal.roles as string[]).includes("FLAT_OWNER") ||
+            (principal.roles as string[]).includes("FLAT_CO_ADMIN")
+              ? `Flat Admin · Flat ${principal.flat_numbers.join(", ")}`
+              : `Resident · Flat ${principal.flat_numbers.join(", ")}`}
+          </span>
+          <span className="text-xs text-[var(--nf-text-muted)]">
+            Showing only your flat details
+          </span>
+        </div>
+      ) : null}
 
       {notice && (
         <div

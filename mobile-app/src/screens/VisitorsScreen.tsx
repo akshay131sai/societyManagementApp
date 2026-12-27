@@ -197,8 +197,13 @@ export function VisitorsScreen({ principal }: { principal: Principal }) {
       try {
         if (action === "CHECK_OUT") {
           await api.post(`/visitors/${v.id}/check-out`, {});
-        } else {
-          await api.post(`/visitors/${v.id}/decision`, { decision: action });
+        } else if (action === "APPROVE") {
+          await api.post(`/visitors/${v.id}/decision`, { approved: true });
+        } else if (action === "DENY") {
+          await api.post(`/visitors/${v.id}/decision`, {
+            approved: false,
+            reason: "Denied by resident",
+          });
         }
         reloadAll();
       } catch (e) {

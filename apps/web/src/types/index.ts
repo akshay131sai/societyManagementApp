@@ -42,6 +42,12 @@ export interface Principal {
   roles: RoleCode[];
   permissions: string[];
   flat_ids: string[];
+  flat_numbers?: string[];
+  phone?: string | null;
+  avatar_url?: string | null;
+  banner_url?: string | null;
+  bio?: string | null;
+  interests?: string[];
 }
 
 export interface SocietyContext {
@@ -447,6 +453,39 @@ export const FAMILY_ACCESS_LEVELS: {
   },
 ];
 
+export interface VaccinationSummary {
+  total: number;
+  completed: number;
+  overdue: number;
+  due_soon: number;
+  upcoming: number;
+  next_due_name: string | null;
+  next_due_date: string | null;
+}
+
+export interface VaccinationRecord {
+  id: string;
+  family_member_id: string;
+  vaccine_name: string;
+  dose_label: string | null;
+  due_date: string;
+  administered_date: string | null;
+  status: "COMPLETED" | "OVERDUE" | "DUE_SOON" | "UPCOMING" | string;
+  provider_name: string | null;
+  batch_number: string | null;
+  notes: string | null;
+  source: string;
+}
+
+export interface VaccinationListResponse {
+  member_id: string;
+  full_name: string;
+  date_of_birth: string | null;
+  is_infant: boolean;
+  summary: VaccinationSummary;
+  items: VaccinationRecord[];
+}
+
 export interface FamilyMember {
   id: string;
   resident_id: string;
@@ -458,6 +497,8 @@ export interface FamilyMember {
   access_level: FamilyAccessLevel;
   is_active: boolean;
   has_login: boolean;
+  is_infant?: boolean;
+  vaccination_summary?: VaccinationSummary | null;
 }
 
 export interface ResidentDetail extends Resident {
@@ -899,6 +940,24 @@ export interface DashboardCharge {
   amount: string;
 }
 
+export interface DashboardImportantItem {
+  category: "VACCINATION" | "PET_VACCINATION" | "BILL" | string;
+  title: string;
+  subtitle: string;
+  due_date: string | null;
+  status: "OVERDUE" | "DUE_SOON" | "UPCOMING" | "COMPLETED" | string;
+  link: string;
+}
+
+export interface DashboardVaccinationSummary {
+  infants_count: number;
+  total: number;
+  completed: number;
+  overdue: number;
+  due_soon: number;
+  upcoming: number;
+}
+
 export interface ResidentDashboard {
   flats: DashboardFlat[];
   outstanding: string;
@@ -913,6 +972,15 @@ export interface ResidentDashboard {
   parking_slots: number;
   pets: number;
   paid_this_year: string;
+  residents_count?: number;
+  family_members_count?: number;
+  household_members_count?: number;
+  active_roles?: string[];
+  subscription_status?: string;
+  subscription_plan_name?: string | null;
+  subscription_days_remaining?: number;
+  vaccination_summary?: DashboardVaccinationSummary;
+  important_items?: DashboardImportantItem[];
 }
 
 export interface UtilityDashboard {
@@ -1008,6 +1076,10 @@ export interface Complaint {
   ticket_number: string;
   flat_id: string | null;
   flat_number: string | null;
+  floor_number?: number | null;
+  floor_name?: string | null;
+  block_name?: string | null;
+  building_name?: string | null;
   raised_by: string | null;
   raised_by_name: string;
   title: string;
@@ -1016,6 +1088,7 @@ export interface Complaint {
   priority: Priority;
   status: ComplaintStatus;
   location: string | null;
+  photo_url?: string | null;
   assigned_to: string | null;
   assignee_name: string | null;
   assigned_department: Department | null;

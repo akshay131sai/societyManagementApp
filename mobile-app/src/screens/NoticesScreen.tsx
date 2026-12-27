@@ -92,6 +92,7 @@ export function NoticesScreen({ principal }: { principal: Principal }) {
   const [debouncedQ, setDebouncedQ] = useState("");
   const [category, setCategory] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const fetchingRef = useRef(false);
 
   useEffect(() => {
@@ -122,6 +123,9 @@ export function NoticesScreen({ principal }: { principal: Principal }) {
           const seen = new Set(prev.map((x) => x.id));
           return [...prev, ...next.filter((x) => !seen.has(x.id))];
         });
+        setError(null);
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "Could not load notices.");
       } finally {
         fetchingRef.current = false;
         setLoading(false);
@@ -151,8 +155,12 @@ export function NoticesScreen({ principal }: { principal: Principal }) {
           style: "destructive",
           onPress: () => {
             void (async () => {
-              await api.delete(`/notices/${n.id}`);
-              reload();
+              try {
+                await api.delete(`/notices/${n.id}`);
+                reload();
+              } catch (e) {
+                Alert.alert("Error", e instanceof ApiError ? e.message : "Could not delete notice.");
+              }
             })();
           },
         },
@@ -245,7 +253,7 @@ export function NoticesScreen({ principal }: { principal: Principal }) {
           ListEmptyComponent={
             <View style={styles.emptyBox}>
               <Ionicons name="megaphone-outline" size={32} color={theme.textMuted} />
-              <Text style={styles.emptyTitle}>No notices</Text>
+              <Text style={styles.emptyTitle}>{error ?? "No notices"}</Text>
             </View>
           }
           contentContainerStyle={{ padding: 14, paddingBottom: 32 }}

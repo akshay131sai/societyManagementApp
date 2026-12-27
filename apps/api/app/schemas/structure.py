@@ -355,6 +355,59 @@ class ResidentUpdate(BaseModel):
     is_active: bool | None = None
 
 
+class VaccinationSummary(BaseModel):
+    total: int = 0
+    completed: int = 0
+    overdue: int = 0
+    due_soon: int = 0
+    upcoming: int = 0
+    next_due_name: str | None = None
+    next_due_date: date | None = None
+
+
+class VaccinationRead(BaseModel):
+    id: uuid.UUID
+    family_member_id: uuid.UUID
+    vaccine_name: str
+    dose_label: str | None = None
+    due_date: date
+    administered_date: date | None = None
+    status: str
+    provider_name: str | None = None
+    batch_number: str | None = None
+    notes: str | None = None
+    source: str = "MANUAL"
+
+
+class VaccinationCreate(BaseModel):
+    vaccine_name: Annotated[str, Field(min_length=2, max_length=120)]
+    dose_label: Annotated[str | None, Field(max_length=60)] = None
+    due_date: date
+    administered_date: date | None = None
+    provider_name: Annotated[str | None, Field(max_length=120)] = None
+    batch_number: Annotated[str | None, Field(max_length=60)] = None
+    notes: Annotated[str | None, Field(max_length=1000)] = None
+
+
+class VaccinationUpdate(BaseModel):
+    vaccine_name: Annotated[str | None, Field(min_length=2, max_length=120)] = None
+    dose_label: Annotated[str | None, Field(max_length=60)] = None
+    due_date: date | None = None
+    administered_date: date | None = None
+    provider_name: Annotated[str | None, Field(max_length=120)] = None
+    batch_number: Annotated[str | None, Field(max_length=60)] = None
+    notes: Annotated[str | None, Field(max_length=1000)] = None
+
+
+class VaccinationListResponse(BaseModel):
+    member_id: uuid.UUID
+    full_name: str
+    date_of_birth: date | None = None
+    is_infant: bool = False
+    summary: VaccinationSummary
+    items: list[VaccinationRead] = []
+
+
 class FamilyMemberRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -368,6 +421,8 @@ class FamilyMemberRead(BaseModel):
     access_level: FamilyAccessLevel = FamilyAccessLevel.NONE
     is_active: bool = True
     has_login: bool = False
+    is_infant: bool = False
+    vaccination_summary: VaccinationSummary | None = None
 
 
 class FamilyMemberCreate(BaseModel):

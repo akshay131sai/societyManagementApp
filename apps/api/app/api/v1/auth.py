@@ -2,22 +2,131 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timezone
-from typing import Any
+from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, File, Request, UploadFile
 
 from app.api.deps import CentralSession, ContextDep, PrincipalDep, TenantManager
+from app.core.config import get_settings
+from app.core.errors import NotFoundError, ValidationError
 from app.core.firebase import get_token_verifier
 from app.models.central.audit import AuditAction
 from app.repositories.central import PlatformUserRepository
-from app.repositories.tenant import ThemeRepository
-from app.schemas.auth import MeResponse, SessionResponse
+from app.repositories.tenant import TenantUserRepository, ThemeRepository
+from app.schemas.auth import MeResponse, ProfileRead, ProfileUpdate, SessionResponse
 from app.schemas.common import Envelope, ok
 from app.services.audit import AuditService
 from app.services.navigation import build_navigation
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+_ALLOWED_PROFILE_IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp"})
+_MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024
+
+
+def _clean_interests(items: list[str]) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in items:
+        label = " ".join(str(raw).strip().split())[:40]
+        if not label:
+            continue
+        key = label.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(label)
+        if len(cleaned) >= 20:
+            break
+    return cleaned
+
+
+async def _load_profile_fields(
+    manager: TenantManager, principal: Any
+) -> dict[str, Any]:
+    if principal.society_id is None or principal.tenant_user_id is None:
+        return {
+            "phone": None,
+            "avatar_url": None,
+            "banner_url": None,
+            "bio": None,
+            "interests": [],
+            "flat_numbers": [],
+        }
+    from sqlalchemy import select
+
+    from app.models.tenant import Flat
+
+    async with manager.session(principal.society_id) as tenant:
+        user = await TenantUserRepository(tenant).get_by_id(principal.tenant_user_id)
+        flat_numbers: list[str] = []
+        if principal.flat_ids:
+            rows = await tenant.scalars(
+                select(Flat.flat_number)
+                .where(Flat.id.in_(sorted(principal.flat_ids)))
+                .order_by(Flat.flat_number)
+            )
+            flat_numbers = list(rows)
+        if user is None:
+            return {
+                "phone": None,
+                "avatar_url": None,
+                "banner_url": None,
+                "bio": None,
+                "interests": [],
+                "flat_numbers": flat_numbers,
+            }
+        return {
+            "phone": user.phone,
+            "avatar_url": user.avatar_url,
+            "banner_url": user.banner_url,
+            "bio": user.bio,
+            "interests": list(user.interests or []),
+            "flat_numbers": flat_numbers,
+        }
+
+
+async def _save_profile_image(
+    *,
+    kind: str,
+    file: UploadFile,
+    principal: PrincipalDep,
+    manager: TenantManager,
+) -> str:
+    if principal.society_id is None or principal.tenant_user_id is None:
+        raise ValidationError("Profile image uploads are available for society accounts.")
+
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in _ALLOWED_PROFILE_IMAGE_EXTS:
+        raise ValidationError("Image must be a PNG, JPG, JPEG, or WEBP file.")
+
+    data = await file.read()
+    if not data:
+        raise ValidationError("Uploaded file is empty.")
+    if len(data) > _MAX_PROFILE_IMAGE_BYTES:
+        raise ValidationError("Image must be 5 MB or smaller.")
+
+    settings = get_settings()
+    folder = f"profiles/{kind}s"
+    target_dir = Path(settings.STORAGE_LOCAL_PATH) / folder
+    target_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"{principal.tenant_user_id}-{uuid.uuid4().hex[:8]}{ext}"
+    (target_dir / filename).write_bytes(data)
+
+    public_url = f"{settings.STORAGE_PUBLIC_BASE_URL.rstrip('/')}/{folder}/{filename}"
+    async with manager.session(principal.society_id) as tenant:
+        user = await TenantUserRepository(tenant).get_by_id(principal.tenant_user_id)
+        if user is None:
+            raise NotFoundError("User")
+        if kind == "avatar":
+            user.avatar_url = public_url
+        else:
+            user.banner_url = public_url
+        await tenant.commit()
+    return public_url
 
 
 @router.get(
@@ -78,6 +187,8 @@ async def me(
                     "updated_at": theme_row.updated_at,
                 }
 
+    profile_fields = await _load_profile_fields(manager, principal)
+
     return ok(
         {
             "principal": {
@@ -91,6 +202,7 @@ async def me(
                 "roles": sorted(r.value for r in principal.roles),
                 "permissions": sorted(p.value for p in principal.permissions),
                 "flat_ids": sorted(principal.flat_ids),
+                **profile_fields,
             },
             "society": society_ctx,
             "subscription": subscription_ctx,
@@ -100,6 +212,161 @@ async def me(
             "server_time": datetime.now(timezone.utc),
         }
     )
+
+
+@router.get(
+    "/profile",
+    response_model=Envelope[ProfileRead],
+    summary="Read the signed-in user's profile",
+)
+async def get_profile(
+    principal: PrincipalDep,
+    manager: TenantManager,
+) -> dict[str, Any]:
+    fields = await _load_profile_fields(manager, principal)
+    return ok(
+        {
+            "id": principal.platform_user_id,
+            "email": principal.email,
+            "display_name": principal.display_name,
+            **fields,
+        }
+    )
+
+
+@router.patch(
+    "/profile",
+    response_model=Envelope[ProfileRead],
+    summary="Update the signed-in user's profile",
+)
+async def update_profile(
+    body: ProfileUpdate,
+    principal: PrincipalDep,
+    central: CentralSession,
+    manager: TenantManager,
+) -> dict[str, Any]:
+    import re
+
+    display_name = principal.display_name
+    if body.display_name is not None:
+        cleaned_name = body.display_name.strip()
+        if len(cleaned_name) < 2:
+            raise ValidationError("Display name must be at least 2 characters.")
+        display_name = cleaned_name
+        p_user = await PlatformUserRepository(central).get_by_id(principal.platform_user_id)
+        if p_user is not None:
+            p_user.display_name = cleaned_name
+            await central.flush()
+
+    cleaned_phone: str | None = None
+    if body.phone is not None:
+        raw_phone = body.phone.strip()
+        if raw_phone:
+            digits = re.sub(r"\D", "", raw_phone)[-10:]
+            if not re.match(r"^[6-9][0-9]{9}$", digits):
+                raise ValidationError("Enter a valid 10-digit Indian mobile number.")
+            cleaned_phone = digits
+
+    fields = await _load_profile_fields(manager, principal)
+    if principal.society_id is not None and principal.tenant_user_id is not None:
+        async with manager.session(principal.society_id) as tenant:
+            user = await TenantUserRepository(tenant).get_by_id(principal.tenant_user_id)
+            if user is None:
+                raise NotFoundError("User")
+            if body.display_name is not None:
+                user.full_name = display_name
+            if body.phone is not None:
+                user.phone = cleaned_phone
+            if body.bio is not None:
+                user.bio = body.bio.strip() or None
+            if body.interests is not None:
+                user.interests = _clean_interests(body.interests)
+            await tenant.commit()
+            fields = {
+                "phone": user.phone,
+                "avatar_url": user.avatar_url,
+                "banner_url": user.banner_url,
+                "bio": user.bio,
+                "interests": list(user.interests or []),
+            }
+
+    return ok(
+        {
+            "id": principal.platform_user_id,
+            "email": principal.email,
+            "display_name": display_name,
+            **fields,
+        },
+        message="Profile updated.",
+    )
+
+
+@router.post(
+    "/profile/avatar",
+    response_model=Envelope[dict[str, str | None]],
+    summary="Upload profile picture",
+)
+async def upload_profile_avatar(
+    principal: PrincipalDep,
+    manager: TenantManager,
+    file: Annotated[UploadFile, File(...)],
+) -> dict[str, Any]:
+    url = await _save_profile_image(
+        kind="avatar", file=file, principal=principal, manager=manager
+    )
+    return ok({"avatar_url": url}, message="Profile picture updated.")
+
+
+@router.delete(
+    "/profile/avatar",
+    response_model=Envelope[dict[str, str | None]],
+    summary="Remove profile picture",
+)
+async def delete_profile_avatar(
+    principal: PrincipalDep,
+    manager: TenantManager,
+) -> dict[str, Any]:
+    if principal.society_id is not None and principal.tenant_user_id is not None:
+        async with manager.session(principal.society_id) as tenant:
+            user = await TenantUserRepository(tenant).get_by_id(principal.tenant_user_id)
+            if user is not None:
+                user.avatar_url = None
+                await tenant.commit()
+    return ok({"avatar_url": None}, message="Profile picture removed.")
+
+
+@router.post(
+    "/profile/banner",
+    response_model=Envelope[dict[str, str | None]],
+    summary="Upload profile banner image",
+)
+async def upload_profile_banner(
+    principal: PrincipalDep,
+    manager: TenantManager,
+    file: Annotated[UploadFile, File(...)],
+) -> dict[str, Any]:
+    url = await _save_profile_image(
+        kind="banner", file=file, principal=principal, manager=manager
+    )
+    return ok({"banner_url": url}, message="Banner image updated.")
+
+
+@router.delete(
+    "/profile/banner",
+    response_model=Envelope[dict[str, str | None]],
+    summary="Remove profile banner image",
+)
+async def delete_profile_banner(
+    principal: PrincipalDep,
+    manager: TenantManager,
+) -> dict[str, Any]:
+    if principal.society_id is not None and principal.tenant_user_id is not None:
+        async with manager.session(principal.society_id) as tenant:
+            user = await TenantUserRepository(tenant).get_by_id(principal.tenant_user_id)
+            if user is not None:
+                user.banner_url = None
+                await tenant.commit()
+    return ok({"banner_url": None}, message="Banner image removed.")
 
 
 @router.post(

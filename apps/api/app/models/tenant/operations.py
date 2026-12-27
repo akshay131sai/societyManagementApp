@@ -122,6 +122,7 @@ class Complaint(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
         complaint_status_enum, nullable=False, server_default=ComplaintStatus.OPEN.value
     )
     location: Mapped[str | None] = mapped_column(String(200))
+    photo_url: Mapped[str | None] = mapped_column(String(500))
 
     assigned_to: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")

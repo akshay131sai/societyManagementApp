@@ -371,6 +371,26 @@ class DashboardCharge(BaseModel):
     amount: Decimal
 
 
+class DashboardImportantItem(BaseModel):
+    category: str
+    """``VACCINATION``, ``PET_VACCINATION``, or ``BILL``."""
+    title: str
+    subtitle: str
+    due_date: date | None = None
+    status: str
+    """``OVERDUE``, ``DUE_SOON``, ``UPCOMING``, or ``COMPLETED``."""
+    link: str
+
+
+class DashboardVaccinationSummary(BaseModel):
+    infants_count: int = 0
+    total: int = 0
+    completed: int = 0
+    overdue: int = 0
+    due_soon: int = 0
+    upcoming: int = 0
+
+
 class ResidentDashboard(BaseModel):
     flats: list[DashboardFlat]
     outstanding: Decimal
@@ -385,3 +405,12 @@ class ResidentDashboard(BaseModel):
     parking_slots: int = 0
     pets: int = 0
     paid_this_year: Decimal = Decimal("0")
+    residents_count: int = 0
+    family_members_count: int = 0
+    household_members_count: int = 0
+    active_roles: list[str] = []
+    subscription_status: str = "NONE"
+    subscription_plan_name: str | None = None
+    subscription_days_remaining: int = 0
+    vaccination_summary: DashboardVaccinationSummary = DashboardVaccinationSummary()
+    important_items: list[DashboardImportantItem] = []

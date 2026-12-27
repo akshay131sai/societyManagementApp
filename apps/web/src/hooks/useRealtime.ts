@@ -63,7 +63,9 @@ export function useRealtime({ enabled, onNotification, onReconnect }: RealtimeOp
     let closed = false;
 
     async function open() {
-      if (closed || document.hidden) return;
+      const desktopGranted =
+        typeof Notification !== "undefined" && Notification.permission === "granted";
+      if (closed || (document.hidden && !desktopGranted)) return;
 
       const token = await getIdToken();
       if (!token || closed) return;
@@ -100,7 +102,9 @@ export function useRealtime({ enabled, onNotification, onReconnect }: RealtimeOp
     }
 
     function onVisibility() {
-      if (document.hidden) {
+      const desktopGranted =
+        typeof Notification !== "undefined" && Notification.permission === "granted";
+      if (document.hidden && !desktopGranted) {
         socket?.close();
       } else if (!socket) {
         window.clearTimeout(retry);

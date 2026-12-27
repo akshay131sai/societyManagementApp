@@ -85,6 +85,7 @@ export function AmenitiesScreen({ principal }: { principal: Principal }) {
   const [searchText, setSearchText] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [bookingAmenity, setBookingAmenity] = useState<Amenity | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const fetchingRef = useRef(false);
 
   useEffect(() => {
@@ -114,6 +115,9 @@ export function AmenitiesScreen({ principal }: { principal: Principal }) {
           const seen = new Set(prev.map((x) => x.id));
           return [...prev, ...next.filter((x) => !seen.has(x.id))];
         });
+        setError(null);
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "Could not load amenities.");
       } finally {
         fetchingRef.current = false;
         setLoading(false);
@@ -182,7 +186,7 @@ export function AmenitiesScreen({ principal }: { principal: Principal }) {
           ListEmptyComponent={
             <View style={styles.emptyBox}>
               <Ionicons name="leaf-outline" size={32} color={theme.textMuted} />
-              <Text style={styles.emptyTitle}>No amenities found</Text>
+              <Text style={styles.emptyTitle}>{error ?? "No amenities found"}</Text>
             </View>
           }
           contentContainerStyle={{ padding: 14, paddingBottom: 32 }}

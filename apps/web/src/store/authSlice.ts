@@ -113,6 +113,11 @@ const authSlice = createSlice({
     applySession(state, action: PayloadAction<MeResponse>) {
       hydrate(state, action.payload);
     },
+    patchPrincipal(state, action: PayloadAction<Partial<Principal>>) {
+      if (state.principal) {
+        state.principal = { ...state.principal, ...action.payload };
+      }
+    },
   },
   extraReducers: (builder) => {
     builder
@@ -184,5 +189,5 @@ function applyFailure(
   state.navigation = [];
 }
 
-export const { setUnauthenticated, clearError, applySession } = authSlice.actions;
+export const { setUnauthenticated, clearError, applySession, patchPrincipal } = authSlice.actions;
 export default authSlice.reducer;

@@ -6,8 +6,7 @@ const STORAGE_EMAIL_KEY = "nf.mobile.email";
 const STORAGE_API_URL_KEY = "nf.mobile.api_url";
 
 export const DEFAULT_TUNNEL_API_URL =
-  process.env.EXPO_PUBLIC_API_URL ||
-  "https://household-abilities-through-ambien.trycloudflare.com/api/v1";
+  process.env.EXPO_PUBLIC_API_URL || "http://192.168.88.3:8001/api/v1";
 
 export function defaultApiBaseUrl(): string {
   return DEFAULT_TUNNEL_API_URL;
@@ -56,6 +55,53 @@ export async function saveSessionEmail(email: string | null): Promise<void> {
 
 export function getSessionEmail(): string | null {
   return cachedEmail;
+}
+
+export function resolveMediaUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  const origin = cachedBaseUrl.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "");
+  return `${origin}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
+export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  const base = cachedBaseUrl.replace(/\/+$/, "");
+  const cleanPath = path.startsWith("/") ? path : `/${path}`;
+  const url = `${base}${cleanPath}`;
+
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+  const token = cachedEmail ? `dev:${cachedEmail}` : null;
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  let payload: ApiEnvelope<T> | null = null;
+  try {
+    payload = (await res.json()) as ApiEnvelope<T>;
+  } catch {
+    payload = null;
+  }
+
+  if (!res.ok) {
+    throw new ApiError(
+      payload?.message || `Upload failed (${res.status})`,
+      res.status,
+      payload?.code,
+    );
+  }
+
+  if (payload && typeof payload === "object" && "data" in payload) {
+    return payload.data;
+  }
+  return payload as unknown as T;
 }
 
 export async function apiRequest<T>(

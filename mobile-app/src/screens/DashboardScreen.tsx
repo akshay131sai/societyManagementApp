@@ -13,44 +13,365 @@ import {
 import { api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import { formatRole } from "../theme";
-import type { MeResponse, SocietyDashboard } from "../types";
+import type { MeResponse, ResidentDashboardData, SocietyDashboard } from "../types";
 
-export type TabKey = "dashboard" | "users" | "structure" | "flats";
+export type TabKey =
+  | "dashboard"
+  | "users"
+  | "structure"
+  | "flats"
+  | "family"
+  | "bills"
+  | "payments"
+  | "pets"
+  | "complaints"
+  | "visitors"
+  | "amenities";
 
 interface DashboardScreenProps {
   me: MeResponse;
   onNavigate: (tab: TabKey) => void;
 }
 
+const RESIDENT_ROLES = new Set(["FLAT_OWNER", "FLAT_CO_ADMIN", "FLAT_MEMBER", "FLAT_CHILD"]);
+
+function isResidentPrincipal(me: MeResponse): boolean {
+  const hasSocietyWide =
+    me.principal.roles.includes("SOCIETY_ADMIN") ||
+    me.principal.permissions.includes("billing.read_all") ||
+    me.principal.permissions.includes("resident.manage");
+  if (hasSocietyWide) return false;
+  return (
+    me.principal.roles.some((r) => RESIDENT_ROLES.has(r)) ||
+    (me.principal.flat_ids?.length ?? 0) > 0
+  );
+}
+
+function money(val: string | number | null | undefined): string {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n)) return `₹${val ?? "0"}`;
+  return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+}
+
 export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
   const { theme } = useAppTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
-  const [data, setData] = useState<SocietyDashboard | null>(null);
+  const isResident = useMemo(() => isResidentPrincipal(me), [me]);
+
+  const [societyData, setSocietyData] = useState<SocietyDashboard | null>(null);
+  const [residentData, setResidentData] = useState<ResidentDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    try {
-      const res = await api.get<SocietyDashboard>("/society/dashboard");
-      setData(res);
-    } catch {
-      setData(null);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      try {
+        if (isResident) {
+          const res = await api.get<ResidentDashboardData>("/dashboard/resident");
+          setResidentData(res);
+        } else {
+          const res = await api.get<SocietyDashboard>("/society/dashboard");
+          setSocietyData(res);
+        }
+      } catch {
+        if (isResident) setResidentData(null);
+        else setSocietyData(null);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isResident],
+  );
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const firstName = me.principal.display_name?.split(" ")[0] || "Admin";
+  const firstName = me.principal.display_name?.split(" ")[0] || "there";
   const society = me.society;
   const subscription = me.subscription;
-  const roleEntries = Object.entries(data?.users_by_role ?? {});
+
+  if (isResident) {
+    const flat = residentData?.flats?.[0];
+    const outstanding = Number(residentData?.outstanding ?? 0);
+    const activeRole =
+      residentData?.active_roles?.[0] ?? me.principal.roles[0] ?? "FLAT_OWNER";
+    const subStatus = residentData?.subscription_status ?? subscription?.status ?? "—";
+    const subDays =
+      residentData?.subscription_days_remaining ?? subscription?.days_remaining ?? 0;
+
+    return (
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void load(true)}
+            colors={[theme.primary]}
+            tintColor={theme.primary}
+          />
+        }
+      >
+        <View style={styles.greeting}>
+          <Text style={styles.title}>Hello, {firstName}</Text>
+          <Text style={styles.subtitle}>
+            {flat
+              ? `${flat.flat_number}${flat.building_name ? ` · ${flat.building_name}` : ""}${society ? ` · ${society.name}` : ""}`
+              : society?.name ?? "Your flat at a glance"}
+          </Text>
+        </View>
+
+        {loading ? (
+          <ActivityIndicator size="large" color={theme.primary} style={{ marginVertical: 32 }} />
+        ) : (
+          <>
+            {/* Amount Due Hero Card */}
+            <Pressable
+              style={[
+                styles.heroCard,
+                (residentData?.overdue_count ?? 0) > 0 && {
+                  backgroundColor: theme.dangerSubtle,
+                  borderColor: theme.danger,
+                },
+              ]}
+              onPress={() => onNavigate("bills")}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={styles.heroEyebrow}>
+                  {outstanding > 0 ? "AMOUNT DUE" : "YOU'RE ALL PAID UP"}
+                </Text>
+                <Text style={styles.heroAmount}>{money(outstanding)}</Text>
+                {residentData?.next_due ? (
+                  <Text style={styles.statHint}>
+                    {residentData.next_due.is_overdue
+                      ? `Overdue by ${Math.abs(residentData.next_due.days_until_due)} day(s)`
+                      : `Due ${residentData.next_due.due_date} · ${residentData.next_due.period_label}`}
+                  </Text>
+                ) : (
+                  <Text style={styles.statHint}>No pending dues for your flat</Text>
+                )}
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={theme.primary} />
+            </Pressable>
+
+            {/* Flat Admin Core Metrics */}
+            <View style={styles.grid}>
+              <View style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: theme.primarySubtle }]}>
+                  <Ionicons name="people" size={18} color={theme.primary} />
+                </View>
+                <Text style={styles.statValue}>
+                  {residentData?.household_members_count ?? 0}
+                </Text>
+                <Text style={styles.statLabel}>Members in Flat</Text>
+                <Text style={styles.statHint}>
+                  {residentData?.residents_count ?? 0} resident(s) ·{" "}
+                  {residentData?.family_members_count ?? 0} family
+                </Text>
+              </View>
+
+              <View style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: theme.infoSubtle }]}>
+                  <Ionicons name="people-circle" size={18} color={theme.info} />
+                </View>
+                <Text style={styles.statValue}>
+                  {residentData?.family_members_count ?? 0}
+                </Text>
+                <Text style={styles.statLabel}>Family Members</Text>
+                <Text style={styles.statHint}>
+                  {flat ? `in ${flat.flat_number}` : "No flat linked"}
+                </Text>
+              </View>
+
+              <View style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: theme.purpleSubtle }]}>
+                  <Ionicons name="shield-checkmark" size={18} color={theme.purple} />
+                </View>
+                <Text style={[styles.statValue, { fontSize: 15 }]} numberOfLines={1}>
+                  {formatRole(activeRole)}
+                </Text>
+                <Text style={styles.statLabel}>Active Role</Text>
+                <Text style={styles.statHint}>
+                  {(residentData?.active_roles?.length || me.principal.roles.length)} assigned
+                </Text>
+              </View>
+
+              <View style={styles.statCard}>
+                <View style={[styles.statIcon, { backgroundColor: theme.successSubtle }]}>
+                  <Ionicons name="card" size={18} color={theme.success} />
+                </View>
+                <Text style={[styles.statValue, { fontSize: 15 }]}>{subStatus}</Text>
+                <Text style={styles.statLabel}>Subscription</Text>
+                <Text style={styles.statHint}>{subDays} days remaining</Text>
+              </View>
+            </View>
+
+            {/* Flat Assets */}
+            <View style={styles.grid}>
+              <View style={styles.miniCard}>
+                <Ionicons name="car-outline" size={18} color={theme.info} />
+                <Text style={styles.miniVal}>{residentData?.vehicles ?? 0}</Text>
+                <Text style={styles.miniLbl}>Vehicles</Text>
+              </View>
+              <View style={styles.miniCard}>
+                <Ionicons name="car-sport-outline" size={18} color={theme.primary} />
+                <Text style={styles.miniVal}>{residentData?.parking_slots ?? 0}</Text>
+                <Text style={styles.miniLbl}>Parking</Text>
+              </View>
+              <View style={styles.miniCard}>
+                <Ionicons name="paw-outline" size={18} color={theme.warning} />
+                <Text style={styles.miniVal}>{residentData?.pets ?? 0}</Text>
+                <Text style={styles.miniLbl}>Pets</Text>
+              </View>
+            </View>
+
+            {/* Important Updates & Due Status */}
+            {((residentData?.important_items?.length ?? 0) > 0 ||
+              (residentData?.vaccination_summary?.infants_count ?? 0) > 0) ? (
+              <View style={styles.sectionCard}>
+                <Text style={styles.sectionTitle}>Important Updates &amp; Due Status</Text>
+                {residentData?.vaccination_summary &&
+                residentData.vaccination_summary.infants_count > 0 ? (
+                  <View style={styles.vacPillRow}>
+                    <View style={[styles.vacPill, { backgroundColor: theme.dangerSubtle }]}>
+                      <Text style={[styles.vacPillText, { color: theme.danger }]}>
+                        {residentData.vaccination_summary.overdue} Overdue
+                      </Text>
+                    </View>
+                    <View style={[styles.vacPill, { backgroundColor: theme.warningSubtle }]}>
+                      <Text style={[styles.vacPillText, { color: theme.warning }]}>
+                        {residentData.vaccination_summary.due_soon} Due Soon
+                      </Text>
+                    </View>
+                    <View style={[styles.vacPill, { backgroundColor: theme.infoSubtle }]}>
+                      <Text style={[styles.vacPillText, { color: theme.info }]}>
+                        {residentData.vaccination_summary.upcoming} Upcoming
+                      </Text>
+                    </View>
+                    <View style={[styles.vacPill, { backgroundColor: theme.successSubtle }]}>
+                      <Text style={[styles.vacPillText, { color: theme.success }]}>
+                        {residentData.vaccination_summary.completed} Done
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {(residentData?.important_items ?? []).slice(0, 8).map((item, idx) => {
+                  const tone =
+                    item.status === "OVERDUE"
+                      ? { bg: theme.dangerSubtle, color: theme.danger }
+                      : item.status === "DUE_SOON"
+                        ? { bg: theme.warningSubtle, color: theme.warning }
+                        : item.status === "COMPLETED"
+                          ? { bg: theme.successSubtle, color: theme.success }
+                          : { bg: theme.infoSubtle, color: theme.info };
+                  const target: TabKey =
+                    item.category === "VACCINATION"
+                      ? "family"
+                      : item.category === "PET_VACCINATION"
+                        ? "pets"
+                        : "bills";
+                  return (
+                    <Pressable
+                      key={`${item.category}-${item.title}-${idx}`}
+                      style={[
+                        styles.alertRow,
+                        idx === Math.min(8, residentData?.important_items?.length ?? 0) - 1 && {
+                          borderBottomWidth: 0,
+                        },
+                      ]}
+                      onPress={() => onNavigate(target)}
+                    >
+                      <Ionicons
+                        name={
+                          item.category === "VACCINATION"
+                            ? "medkit-outline"
+                            : item.category === "PET_VACCINATION"
+                              ? "paw-outline"
+                              : "receipt-outline"
+                        }
+                        size={17}
+                        color={tone.color}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.alertTitle} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Text style={styles.statHint} numberOfLines={1}>
+                          {item.subtitle}
+                          {item.due_date ? ` · Due ${item.due_date}` : ""}
+                        </Text>
+                      </View>
+                      <View style={[styles.vacPill, { backgroundColor: tone.bg }]}>
+                        <Text style={[styles.vacPillText, { color: tone.color }]}>
+                          {item.status.replace("_", " ")}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+
+            {/* Flat Quick Access */}
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>My Flat Quick Access</Text>
+
+              {me.principal.permissions.includes("family.manage") ? (
+                <QuickLink
+                  icon="people-circle-outline"
+                  color={theme.primary}
+                  bg={theme.primarySubtle}
+                  title="My Family"
+                  hint="Manage household members and logins"
+                  onPress={() => onNavigate("family")}
+                  styles={styles}
+                  theme={theme}
+                />
+              ) : null}
+              <QuickLink
+                icon="home-outline"
+                color={theme.info}
+                bg={theme.infoSubtle}
+                title="My Flat"
+                hint={flat ? `${flat.flat_number} · ${flat.area_sqft ?? "—"} sqft` : "View flat details"}
+                onPress={() => onNavigate("flats")}
+                styles={styles}
+                theme={theme}
+              />
+              <QuickLink
+                icon="wallet-outline"
+                color={theme.success}
+                bg={theme.successSubtle}
+                title="Payments"
+                hint={`Paid this year: ${money(residentData?.paid_this_year)}`}
+                onPress={() => onNavigate("payments")}
+                styles={styles}
+                theme={theme}
+              />
+              <QuickLink
+                icon="chatbox-ellipses-outline"
+                color={theme.warning}
+                bg={theme.warningSubtle}
+                title="Complaints"
+                hint="Raise or track your tickets"
+                onPress={() => onNavigate("complaints")}
+                styles={styles}
+                theme={theme}
+                isLast
+              />
+            </View>
+          </>
+        )}
+      </ScrollView>
+    );
+  }
+
+  const roleEntries = Object.entries(societyData?.users_by_role ?? {});
 
   return (
     <ScrollView
@@ -101,19 +422,19 @@ export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
               <View style={[styles.statIcon, { backgroundColor: theme.primarySubtle }]}>
                 <Ionicons name="people" size={18} color={theme.primary} />
               </View>
-              <Text style={styles.statValue}>{data?.total_users ?? 0}</Text>
+              <Text style={styles.statValue}>{societyData?.total_users ?? 0}</Text>
               <Text style={styles.statLabel}>Society Members</Text>
-              <Text style={styles.statHint}>{data?.active_users ?? 0} active</Text>
+              <Text style={styles.statHint}>{societyData?.active_users ?? 0} active</Text>
             </View>
 
             <View style={styles.statCard}>
               <View style={[styles.statIcon, { backgroundColor: theme.infoSubtle }]}>
                 <Ionicons name="business" size={18} color={theme.info} />
               </View>
-              <Text style={styles.statValue}>{data?.total_flats ?? 0}</Text>
+              <Text style={styles.statValue}>{societyData?.total_flats ?? 0}</Text>
               <Text style={styles.statLabel}>Flats</Text>
               <Text style={styles.statHint}>
-                across {data?.total_buildings ?? 0} building(s)
+                across {societyData?.total_buildings ?? 0} building(s)
               </Text>
             </View>
 
@@ -156,46 +477,79 @@ export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
 
           <View style={styles.sectionCard}>
             <Text style={styles.sectionTitle}>Quick Access</Text>
-
-            <Pressable style={styles.quickRow} onPress={() => onNavigate("users")}>
-              <View style={[styles.quickIcon, { backgroundColor: theme.primarySubtle }]}>
-                <Ionicons name="people-outline" size={18} color={theme.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.quickTitle}>Users &amp; Roles</Text>
-                <Text style={styles.quickHint}>Browse society members and role definitions</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
-            </Pressable>
-
-            <Pressable style={styles.quickRow} onPress={() => onNavigate("structure")}>
-              <View style={[styles.quickIcon, { backgroundColor: theme.infoSubtle }]}>
-                <Ionicons name="git-network-outline" size={18} color={theme.info} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.quickTitle}>Structure Tree</Text>
-                <Text style={styles.quickHint}>Building → Block → Floor hierarchy</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
-            </Pressable>
-
-            <Pressable
-              style={[styles.quickRow, { borderBottomWidth: 0 }]}
+            <QuickLink
+              icon="people-outline"
+              color={theme.primary}
+              bg={theme.primarySubtle}
+              title="Users & Roles"
+              hint="Browse society members and role definitions"
+              onPress={() => onNavigate("users")}
+              styles={styles}
+              theme={theme}
+            />
+            <QuickLink
+              icon="git-network-outline"
+              color={theme.info}
+              bg={theme.infoSubtle}
+              title="Structure Tree"
+              hint="Building → Block → Floor hierarchy"
+              onPress={() => onNavigate("structure")}
+              styles={styles}
+              theme={theme}
+            />
+            <QuickLink
+              icon="home-outline"
+              color={theme.success}
+              bg={theme.successSubtle}
+              title="Flats"
+              hint="Search flats, occupancy, and area details"
               onPress={() => onNavigate("flats")}
-            >
-              <View style={[styles.quickIcon, { backgroundColor: theme.successSubtle }]}>
-                <Ionicons name="home-outline" size={18} color={theme.success} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.quickTitle}>Flats</Text>
-                <Text style={styles.quickHint}>Search flats, occupancy, and area details</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
-            </Pressable>
+              styles={styles}
+              theme={theme}
+              isLast
+            />
           </View>
         </>
       )}
     </ScrollView>
+  );
+}
+
+function QuickLink({
+  icon,
+  color,
+  bg,
+  title,
+  hint,
+  onPress,
+  styles,
+  theme,
+  isLast,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  color: string;
+  bg: string;
+  title: string;
+  hint: string;
+  onPress: () => void;
+  styles: ReturnType<typeof makeStyles>;
+  theme: ResolvedTheme;
+  isLast?: boolean;
+}) {
+  return (
+    <Pressable
+      style={[styles.quickRow, isLast && { borderBottomWidth: 0 }]}
+      onPress={onPress}
+    >
+      <View style={[styles.quickIcon, { backgroundColor: bg }]}>
+        <Ionicons name={icon} size={18} color={color} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.quickTitle}>{title}</Text>
+        <Text style={styles.quickHint}>{hint}</Text>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+    </Pressable>
   );
 }
 
@@ -206,6 +560,23 @@ const makeStyles = (theme: ResolvedTheme) =>
     greeting: { marginBottom: 16 },
     title: { fontSize: 22, fontWeight: "700", color: theme.text },
     subtitle: { fontSize: 13, color: theme.textMuted, marginTop: 2 },
+    heroCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(12, theme.radius),
+      padding: 16,
+      marginBottom: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    heroEyebrow: {
+      fontSize: 11,
+      fontWeight: "700",
+      letterSpacing: 0.7,
+      color: theme.textMuted,
+    },
+    heroAmount: { fontSize: 28, fontWeight: "800", color: theme.text, marginTop: 2 },
     trialBanner: {
       flexDirection: "row",
       alignItems: "flex-start",
@@ -222,8 +593,8 @@ const makeStyles = (theme: ResolvedTheme) =>
     grid: {
       flexDirection: "row",
       flexWrap: "wrap",
-      gap: 12,
-      marginBottom: 16,
+      gap: 10,
+      marginBottom: 14,
     },
     statCard: {
       width: "48%",
@@ -233,6 +604,30 @@ const makeStyles = (theme: ResolvedTheme) =>
       borderWidth: 1,
       borderColor: theme.border,
     },
+    miniCard: {
+      flex: 1,
+      backgroundColor: theme.surface,
+      borderRadius: Math.max(10, theme.radius),
+      padding: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+      alignItems: "center",
+      gap: 3,
+    },
+    miniVal: { fontSize: 18, fontWeight: "700", color: theme.text },
+    miniLbl: { fontSize: 11, color: theme.textMuted, fontWeight: "600" },
+    vacPillRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 },
+    vacPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+    vacPillText: { fontSize: 10, fontWeight: "700" },
+    alertRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: theme.border,
+    },
+    alertTitle: { fontSize: 13, fontWeight: "600", color: theme.text },
     statIcon: {
       width: 34,
       height: 34,

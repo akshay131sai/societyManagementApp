@@ -12,14 +12,18 @@
 
 import {
   Car,
+  CreditCard,
   Droplets,
   IndianRupee,
   PawPrint,
   ReceiptIndianRupee,
+  ShieldCheck,
   SquareParking,
+  Syringe,
   TrendingDown,
   TrendingUp,
   TriangleAlert,
+  Users,
   Zap,
 } from "lucide-react";
 import * as React from "react";
@@ -49,6 +53,7 @@ function num(value: string | null | undefined): number {
 export default function ResidentDashboardPage() {
   const principal = useAppSelector((s) => s.auth.principal);
   const society = useAppSelector((s) => s.auth.society);
+  const subscription = useAppSelector((s) => s.auth.subscription);
 
   const [data, setData] = React.useState<Dashboard | null>(null);
   const [loading, setLoading] = React.useState(true);
@@ -144,6 +149,47 @@ export default function ResidentDashboardPage() {
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <NFStatCard
+          label="Household Members"
+          value={data?.household_members_count ?? 0}
+          hint={`${data?.residents_count ?? 0} resident(s) · ${data?.family_members_count ?? 0} family`}
+          icon={<Users />}
+          tone="primary"
+          loading={loading}
+        />
+        <NFStatCard
+          label="Family Members"
+          value={data?.family_members_count ?? 0}
+          hint={flat ? `in ${flat.flat_number}` : "No flat linked"}
+          icon={<Users />}
+          tone="info"
+          loading={loading}
+        />
+        <NFStatCard
+          label="Active Role"
+          value={(data?.active_roles?.[0] ?? principal?.roles[0] ?? "MEMBER").replaceAll("_", " ")}
+          hint={`${(data?.active_roles?.length || principal?.roles.length || 0)} role(s) assigned`}
+          icon={<ShieldCheck />}
+          tone="primary"
+          loading={loading}
+        />
+        <NFStatCard
+          label="Subscription"
+          value={data?.subscription_status ?? subscription?.status ?? "—"}
+          hint={
+            data?.subscription_days_remaining !== undefined
+              ? `${data.subscription_days_remaining} days remaining`
+              : subscription
+                ? `${subscription.days_remaining} days remaining`
+                : "No plan"
+          }
+          icon={<CreditCard />}
+          tone="success"
+          loading={loading}
+        />
+      </div>
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <NFStatCard
           label="Paid this year"
           value={formatCurrency(data?.paid_this_year ?? 0)}
           hint="Since April"
@@ -173,6 +219,74 @@ export default function ResidentDashboardPage() {
           loading={loading}
         />
       </div>
+
+      {/* Important Updates & Due Status (bills, infant & pet vaccinations) */}
+      {(loading ||
+        (data?.important_items?.length ?? 0) > 0 ||
+        (data?.vaccination_summary?.infants_count ?? 0) > 0) && (
+        <NFCard className="mt-6">
+          <NFCardHeader
+            title={
+              <span className="inline-flex items-center gap-2">
+                <Syringe className="size-4 text-[var(--nf-primary)]" aria-hidden />
+                Important updates &amp; due status
+              </span>
+            }
+            description={
+              data?.vaccination_summary && data.vaccination_summary.infants_count > 0
+                ? `Vaccinations: ${data.vaccination_summary.overdue} overdue · ${data.vaccination_summary.due_soon} due soon · ${data.vaccination_summary.upcoming} upcoming · ${data.vaccination_summary.completed} completed`
+                : "Bills, infant vaccinations, and pet vaccine renewals."
+            }
+          />
+          <NFCardBody className={data?.important_items?.length ? "px-0 pb-0" : undefined}>
+            {loading ? (
+              <div className="space-y-3">
+                {[0, 1].map((i) => (
+                  <NFSkeleton key={i} className="h-11" />
+                ))}
+              </div>
+            ) : data?.important_items?.length ? (
+              <ul className="divide-y divide-[var(--nf-border)]">
+                {data.important_items.map((item, idx) => (
+                  <li key={`${item.category}-${item.title}-${idx}`}>
+                    <Link
+                      to={item.link}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-[var(--nf-background)]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-medium text-[var(--nf-text)]">
+                          {item.title}
+                        </p>
+                        <p className="truncate text-[12px] text-[var(--nf-text-muted)]">
+                          {item.subtitle}
+                          {item.due_date ? ` · Due ${formatDate(item.due_date)}` : ""}
+                        </p>
+                      </div>
+                      <NFStatusBadge
+                        status={item.status}
+                        tone={
+                          item.status === "OVERDUE"
+                            ? "danger"
+                            : item.status === "DUE_SOON"
+                              ? "warning"
+                              : item.status === "COMPLETED"
+                                ? "success"
+                                : "info"
+                        }
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <NFEmptyState
+                title="All caught up"
+                description="No overdue or upcoming vaccinations or dues right now."
+              />
+            )}
+          </NFCardBody>
+        </NFCard>
+      )}
 
       <div className="mt-6 grid gap-5 lg:grid-cols-3">
         <NFCard className="lg:col-span-2">

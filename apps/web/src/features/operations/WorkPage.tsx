@@ -47,8 +47,10 @@ import {
   type BadgeTone,
 } from "@/components/nestflow/primitives";
 import { ApiError, api, type Page } from "@/services/api";
+import { ComplaintDialog } from "@/features/operations/ComplaintsPage";
 import { useAppSelector } from "@/store";
 import type {
+  Complaint,
   Department,
   Priority,
   Recurrence,
@@ -117,13 +119,17 @@ export default function WorkPage({ department }: { department: Department }) {
   const canManage = hasPermission(principal, `${prefix}.manage`);
   const canProgress =
     hasPermission(principal, `${prefix}.task.progress`) || canManage;
+  const canReadComplaints = isMaintenance && hasPermission(principal, "complaint.read");
+  const canManageComplaints = hasPermission(principal, "complaint.manage");
 
-  const [tab, setTab] = React.useState<"tasks" | "schedules">("tasks");
+  const [tab, setTab] = React.useState<"tasks" | "schedules" | "complaints">("tasks");
   const [page, setPage] = React.useState(1);
   const [q, setQ] = React.useState("");
   const [scope, setScope] = React.useState<"open" | "overdue" | "mine" | "all">("open");
   const [tasks, setTasks] = React.useState<Page<WorkTask> | null>(null);
   const [schedules, setSchedules] = React.useState<Page<WorkSchedule> | null>(null);
+  const [complaints, setComplaints] = React.useState<Page<Complaint> | null>(null);
+  const [openComplaintId, setOpenComplaintId] = React.useState<string | null>(null);
   const [summary, setSummary] = React.useState<WorkSummary | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [progressing, setProgressing] = React.useState<{
@@ -159,13 +165,27 @@ export default function WorkPage({ department }: { department: Department }) {
               controller.signal,
             )
             .then(setTasks)
-        : api
-            .get<Page<WorkSchedule>>(
-              `/${route}/schedules`,
-              { page, limit: LIMIT, q: q || undefined },
-              controller.signal,
-            )
-            .then(setSchedules);
+        : tab === "complaints"
+          ? api
+              .get<Page<Complaint>>(
+                "/complaints",
+                {
+                  page,
+                  limit: LIMIT,
+                  q: q || undefined,
+                  open_only: scope === "open" || undefined,
+                  overdue_only: scope === "overdue" || undefined,
+                },
+                controller.signal,
+              )
+              .then(setComplaints)
+          : api
+              .get<Page<WorkSchedule>>(
+                `/${route}/schedules`,
+                { page, limit: LIMIT, q: q || undefined },
+                controller.signal,
+              )
+              .then(setSchedules);
 
     request.catch(() => undefined).finally(() => setLoading(false));
     return () => controller.abort();
@@ -387,8 +407,13 @@ export default function WorkPage({ department }: { department: Department }) {
         <NFCardHeader
           title={
             <div className="flex gap-1 rounded-[var(--nf-radius-sm)] bg-[var(--nf-background)] p-0.5">
-              {(["tasks", "schedules"] as const)
-                .filter((t) => t === "tasks" || canManage)
+              {(["tasks", "complaints", "schedules"] as const)
+                .filter(
+                  (t) =>
+                    t === "tasks" ||
+                    (t === "complaints" && canReadComplaints) ||
+                    (t === "schedules" && canManage),
+                )
                 .map((t) => (
                   <button
                     key={t}
@@ -401,7 +426,11 @@ export default function WorkPage({ department }: { department: Department }) {
                         : "rounded-[var(--nf-radius-sm)] px-3 py-1.5 text-[13px] font-medium text-[var(--nf-text-muted)]"
                     }
                   >
-                    {t === "tasks" ? "Tasks" : "Schedules"}
+                    {t === "tasks"
+                      ? "Tasks"
+                      : t === "complaints"
+                        ? "Resident Complaints"
+                        : "Schedules"}
                   </button>
                 ))}
             </div>
@@ -457,6 +486,89 @@ export default function WorkPage({ department }: { department: Department }) {
                 </div>
               }
             />
+          ) : tab === "complaints" ? (
+            <NFDataTable
+              caption="Resident complaints"
+              columns={[
+                {
+                  key: "issue",
+                  header: "Issue",
+                  render: (c: Complaint) => (
+                    <div className="flex items-center gap-3 min-w-0">
+                      {c.photo_url ? (
+                        <img
+                          src={c.photo_url}
+                          alt={c.title}
+                          className="size-11 shrink-0 rounded-[var(--nf-radius-sm)] border border-[var(--nf-border)] object-cover"
+                        />
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-[var(--nf-text)]">{c.title}</p>
+                        <p className="truncate text-xs text-[var(--nf-text-muted)]">
+                          {c.description}
+                        </p>
+                        {c.raised_by_name ? (
+                          <p className="text-[11px] text-[var(--nf-text-subtle)]">
+                            Raised by {c.raised_by_name}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: "location",
+                  header: "Flat / Floor",
+                  render: (c: Complaint) => (
+                    <div className="text-xs">
+                      <p className="font-semibold text-[var(--nf-text)]">
+                        {c.flat_number ? `Flat ${c.flat_number}` : "Common area"}
+                      </p>
+                      <p className="text-[var(--nf-text-muted)]">
+                        {[c.floor_name, c.building_name].filter(Boolean).join(" · ") ||
+                          c.location ||
+                          "—"}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: "category",
+                  header: "Category",
+                  hideOnMobile: true,
+                  render: (c: Complaint) => humanise(c.category),
+                },
+                {
+                  key: "status",
+                  header: "Status",
+                  render: (c: Complaint) => (
+                    <NFStatusBadge
+                      status={c.status.replace(/_/g, " ")}
+                      tone={
+                        c.status === "RESOLVED" || c.status === "CLOSED"
+                          ? "success"
+                          : c.is_overdue
+                            ? "danger"
+                            : "warning"
+                      }
+                    />
+                  ),
+                },
+              ]}
+              rows={complaints?.items ?? []}
+              rowKey={(c) => c.id}
+              loading={loading}
+              onRowClick={(c) => setOpenComplaintId(c.id)}
+              empty={
+                <div className="px-5 pb-5">
+                  <NFEmptyState
+                    icon={<ClipboardList />}
+                    title="No complaints"
+                    description="No resident complaints match this filter."
+                  />
+                </div>
+              }
+            />
           ) : (
             <NFDataTable
               caption={`${label} schedules`}
@@ -476,12 +588,12 @@ export default function WorkPage({ department }: { department: Department }) {
             />
           )}
 
-          {(tab === "tasks" ? tasks : schedules) && (
+          {(tab === "tasks" ? tasks : tab === "complaints" ? complaints : schedules) && (
             <div className="px-5 py-4">
               <NFPagination
-                page={(tab === "tasks" ? tasks : schedules)!.page}
-                pages={(tab === "tasks" ? tasks : schedules)!.pages}
-                total={(tab === "tasks" ? tasks : schedules)!.total}
+                page={(tab === "tasks" ? tasks : tab === "complaints" ? complaints : schedules)!.page}
+                pages={(tab === "tasks" ? tasks : tab === "complaints" ? complaints : schedules)!.pages}
+                total={(tab === "tasks" ? tasks : tab === "complaints" ? complaints : schedules)!.total}
                 limit={LIMIT}
                 onPageChange={setPage}
               />
@@ -489,6 +601,15 @@ export default function WorkPage({ department }: { department: Department }) {
           )}
         </NFCardBody>
       </NFCard>
+
+      {openComplaintId && (
+        <ComplaintDialog
+          complaintId={openComplaintId}
+          canManage={canManageComplaints}
+          onClose={() => setOpenComplaintId(null)}
+          onChanged={() => setReload((n) => n + 1)}
+        />
+      )}
 
       {progressing && (
         <ProgressDialog

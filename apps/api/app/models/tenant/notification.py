@@ -50,3 +50,23 @@ class Notification(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
         ),
         Index("ix_notifications_user", "user_id", "created_at"),
     )
+
+
+class PushToken(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
+    """Registered Expo/mobile push token for a user device."""
+
+    __tablename__ = "push_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    token: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    platform: Mapped[str] = mapped_column(String(20), nullable=False, server_default="unknown")
+    device_name: Mapped[str | None] = mapped_column(String(120))
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+
+    __table_args__ = (
+        Index("ix_push_tokens_user_active", "user_id", "is_active"),
+    )

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Sequence
+from datetime import date, timedelta
 from typing import Any
 
 import structlog
@@ -29,8 +30,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
 from app.core.errors import NotFoundError
-from app.models.tenant import Notification, NotificationChannel
+from app.models.tenant import (
+    FamilyAccessLevel,
+    FamilyMember,
+    FamilyMemberVaccination,
+    Notification,
+    NotificationChannel,
+    PushToken,
+    Resident,
+    TenantUser,
+)
 from app.realtime.outbox import RealtimeEvent, enqueue_events
+from app.services.push import active_tokens_for_users, schedule_push
 
 log = structlog.get_logger(__name__)
 
@@ -64,6 +75,8 @@ class Category:
     BOOKING_REMINDER = "booking.reminder"
     BILL_PUBLISHED = "bill.published"
     PAYMENT_RECEIVED = "payment.received"
+    VACCINATION_REMINDER = "vaccination.reminder"
+    BROADCAST = "society.broadcast"
 
 
 def _notification_dict(n: Notification) -> dict[str, Any]:
@@ -145,6 +158,19 @@ class NotificationService:
                 )
             ],
         )
+        # Also dispatch native mobile Expo push notifications asynchronously.
+        try:
+            tokens = await active_tokens_for_users(self.tenant, recipients)
+            if tokens:
+                schedule_push(
+                    tokens,
+                    title=title,
+                    body=body,
+                    data={"category": category, "link": link, **(payload or {})},
+                    society_id=self.tenant.info.get("society_id"),
+                )
+        except Exception:
+            log.warning("notification.push_schedule_failed", category=category)
         log.info("notification.sent", category=category, recipients=len(recipients))
         return len(recipients)
 
@@ -180,6 +206,197 @@ class NotificationService:
                 )
             ],
         )
+        try:
+            tokens = await active_tokens_for_users(self.tenant, None)
+            if tokens:
+                schedule_push(
+                    tokens,
+                    title=title,
+                    body=body,
+                    data={"category": category, "link": link, **(payload or {})},
+                    society_id=self.tenant.info.get("society_id"),
+                )
+        except Exception:
+            log.warning("notification.broadcast_push_failed", category=category)
+
+    async def broadcast_with_inbox(
+        self,
+        *,
+        category: str = Category.BROADCAST,
+        title: str,
+        body: str | None = None,
+        link: str | None = None,
+        exclude: uuid.UUID | None = None,
+    ) -> int:
+        """Society-wide announcement saved in every active user's inbox + pushed."""
+        user_ids = list(
+            await self.tenant.scalars(
+                select(TenantUser.id).where(TenantUser.is_active.is_(True))
+            )
+        )
+        return await self.notify(
+            user_ids,
+            category=category,
+            title=title,
+            body=body,
+            link=link,
+            exclude=exclude,
+        )
+
+    async def register_push_token(
+        self,
+        principal: Principal,
+        *,
+        token: str,
+        platform: str = "unknown",
+        device_name: str | None = None,
+    ) -> dict[str, Any]:
+        if principal.tenant_user_id is None:
+            raise NotFoundError("User")
+        cleaned = token.strip()
+        existing = await self.tenant.scalar(
+            select(PushToken).where(PushToken.token == cleaned)
+        )
+        if existing is not None:
+            existing.user_id = principal.tenant_user_id
+            existing.platform = platform
+            existing.device_name = device_name
+            existing.is_active = True
+            await self.tenant.flush()
+            return {"registered": True, "token": cleaned, "platform": platform}
+
+        self.tenant.add(
+            PushToken(
+                user_id=principal.tenant_user_id,
+                token=cleaned,
+                platform=platform,
+                device_name=device_name,
+                is_active=True,
+            )
+        )
+        await self.tenant.flush()
+        return {"registered": True, "token": cleaned, "platform": platform}
+
+    async def unregister_push_token(self, token: str, principal: Principal) -> bool:
+        if principal.tenant_user_id is None:
+            return False
+        res = await self.tenant.execute(
+            update(PushToken)
+            .where(
+                PushToken.token == token.strip(),
+                PushToken.user_id == principal.tenant_user_id,
+            )
+            .values(is_active=False)
+        )
+        return int(res.rowcount or 0) > 0
+
+    async def send_vaccination_reminders(self) -> int:
+        """Remind flat admins of overdue or due-within-7-days infant vaccinations."""
+        today = date.today()
+        soon_cutoff = today + timedelta(days=7)
+
+        pending_vacs = list(
+            await self.tenant.scalars(
+                select(FamilyMemberVaccination)
+                .where(
+                    FamilyMemberVaccination.administered_date.is_(None),
+                    FamilyMemberVaccination.due_date <= soon_cutoff,
+                )
+                .order_by(FamilyMemberVaccination.due_date)
+            )
+        )
+        if not pending_vacs:
+            return 0
+
+        member_ids = list({v.family_member_id for v in pending_vacs})
+        members = {
+            m.id: m
+            for m in await self.tenant.scalars(
+                select(FamilyMember).where(
+                    FamilyMember.id.in_(member_ids),
+                    FamilyMember.is_active.is_(True),
+                )
+            )
+        }
+        if not members:
+            return 0
+
+        resident_ids = list({m.resident_id for m in members.values()})
+        residents = {
+            r.id: r
+            for r in await self.tenant.scalars(
+                select(Resident).where(
+                    Resident.id.in_(resident_ids),
+                    Resident.is_active.is_(True),
+                )
+            )
+        }
+        # Also notify any CO_ADMIN family logins linked to those primary residents.
+        co_admins = list(
+            await self.tenant.scalars(
+                select(FamilyMember).where(
+                    FamilyMember.resident_id.in_(resident_ids),
+                    FamilyMember.is_active.is_(True),
+                    FamilyMember.access_level == FamilyAccessLevel.CO_ADMIN,
+                    FamilyMember.user_id.is_not(None),
+                )
+            )
+        )
+        co_admin_by_res: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for ca in co_admins:
+            if ca.user_id is not None:
+                co_admin_by_res.setdefault(ca.resident_id, []).append(ca.user_id)
+
+        # Group pending vaccinations per flat's primary resident
+        by_resident: dict[uuid.UUID, list[tuple[FamilyMember, FamilyMemberVaccination]]] = {}
+        for v in pending_vacs:
+            m = members.get(v.family_member_id)
+            if m is None or m.resident_id not in residents:
+                continue
+            by_resident.setdefault(m.resident_id, []).append((m, v))
+
+        notified = 0
+        for res_id, items in by_resident.items():
+            resident = residents[res_id]
+            targets: list[uuid.UUID] = []
+            if resident.user_id is not None:
+                targets.append(resident.user_id)
+            targets.extend(co_admin_by_res.get(res_id, []))
+            if not targets:
+                continue
+
+            overdue_items = [pair for pair in items if pair[1].due_date < today]
+            soon_items = [pair for pair in items if pair[1].due_date >= today]
+            first_member, first_vac = items[0]
+            if overdue_items:
+                title = f"Vaccination Overdue: {first_member.full_name}"
+                body = (
+                    f"{len(overdue_items)} overdue"
+                    + (f", {len(soon_items)} due soon" if soon_items else "")
+                    + f" — {first_vac.vaccine_name}"
+                    + (f" ({first_vac.dose_label})" if first_vac.dose_label else "")
+                    + f" was due {first_vac.due_date.isoformat()}."
+                )
+            else:
+                title = f"Vaccination Reminder: {first_member.full_name}"
+                body = (
+                    f"{len(soon_items)} due soon — {first_vac.vaccine_name}"
+                    + (f" ({first_vac.dose_label})" if first_vac.dose_label else "")
+                    + f" is due on {first_vac.due_date.isoformat()}."
+                )
+
+            notified += await self.notify(
+                targets,
+                category=Category.VACCINATION_REMINDER,
+                title=title,
+                body=body,
+                link="/app/family",
+                payload={
+                    "overdue_count": len(overdue_items),
+                    "due_soon_count": len(soon_items),
+                },
+            )
+        return notified
 
     # -- reads -------------------------------------------------------------- #
 

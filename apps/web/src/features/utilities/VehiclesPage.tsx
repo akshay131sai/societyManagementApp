@@ -9,7 +9,7 @@
  * shows only the flats they hold; an admin sees every flat.
  */
 
-import { Bike, Car, Plus, Trash2 } from "lucide-react";
+import { Bike, Car, Pencil, Plus, Trash2 } from "lucide-react";
 import * as React from "react";
 
 import {
@@ -60,6 +60,7 @@ export default function VehiclesPage() {
   const [slots, setSlots] = React.useState<ParkingSlot[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [addOpen, setAddOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<Vehicle | null>(null);
   const [removing, setRemoving] = React.useState<Vehicle | null>(null);
   const [reload, setReload] = React.useState(0);
 
@@ -137,17 +138,30 @@ export default function VehiclesPage() {
             header: "",
             className: "text-right",
             render: (v: Vehicle) => (
-              <NFButton
-                variant="ghost"
-                size="sm"
-                aria-label={`Remove ${v.registration_number}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRemoving(v);
-                }}
-              >
-                <Trash2 />
-              </NFButton>
+              <div className="inline-flex items-center gap-1">
+                <NFButton
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Edit ${v.registration_number}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditing(v);
+                  }}
+                >
+                  <Pencil />
+                </NFButton>
+                <NFButton
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove ${v.registration_number}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRemoving(v);
+                  }}
+                >
+                  <Trash2 />
+                </NFButton>
+              </div>
             ),
           },
         ]
@@ -266,13 +280,20 @@ export default function VehiclesPage() {
       {canManage && (
         <>
           <AddVehicleDialog
-            open={addOpen}
-            onOpenChange={setAddOpen}
+            open={addOpen || editing !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setAddOpen(false);
+                setEditing(null);
+              }
+            }}
             flats={flats}
             slots={slots}
             defaultFlatId={principal?.flat_ids[0] ?? ""}
+            vehicle={editing}
             onSaved={() => {
               setAddOpen(false);
+              setEditing(null);
               setReload((n) => n + 1);
             }}
           />
@@ -308,6 +329,7 @@ function AddVehicleDialog({
   flats,
   slots,
   defaultFlatId,
+  vehicle,
   onSaved,
 }: {
   open: boolean;
@@ -315,8 +337,10 @@ function AddVehicleDialog({
   flats: Flat[];
   slots: ParkingSlot[];
   defaultFlatId: string;
+  vehicle: Vehicle | null;
   onSaved: () => void;
 }) {
+  const isEditing = vehicle !== null;
   const [flatId, setFlatId] = React.useState(defaultFlatId);
   const [registration, setRegistration] = React.useState("");
   const [type, setType] = React.useState<VehicleType>("FOUR_WHEELER");
@@ -329,14 +353,15 @@ function AddVehicleDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    setFlatId(defaultFlatId || flats[0]?.id || "");
-    setRegistration("");
-    setMake("");
-    setModel("");
-    setColor("");
-    setSlotId("");
+    setFlatId(vehicle?.flat_id || defaultFlatId || flats[0]?.id || "");
+    setRegistration(vehicle?.registration_number ?? "");
+    setType((vehicle?.vehicle_type as VehicleType) ?? "FOUR_WHEELER");
+    setMake(vehicle?.make ?? "");
+    setModel(vehicle?.model ?? "");
+    setColor(vehicle?.color ?? "");
+    setSlotId(vehicle?.parking_slot_id ?? "");
     setError(null);
-  }, [open, defaultFlatId, flats]);
+  }, [open, vehicle, defaultFlatId, flats]);
 
   // Only slots this flat holds, or free ones — offering a neighbour's slot
   // would produce a refusal the user could not have predicted.
@@ -346,18 +371,34 @@ function AddVehicleDialog({
     setSaving(true);
     setError(null);
     try {
-      await api.post("/vehicles", {
-        flat_id: flatId,
-        registration_number: registration,
-        vehicle_type: type,
-        make: make || null,
-        model: model || null,
-        color: color || null,
-        parking_slot_id: slotId || null,
-      });
+      if (isEditing && vehicle) {
+        await api.patch(`/vehicles/${vehicle.id}`, {
+          vehicle_type: type,
+          make: make || null,
+          model: model || null,
+          color: color || null,
+          parking_slot_id: slotId || null,
+        });
+      } else {
+        await api.post("/vehicles", {
+          flat_id: flatId,
+          registration_number: registration,
+          vehicle_type: type,
+          make: make || null,
+          model: model || null,
+          color: color || null,
+          parking_slot_id: slotId || null,
+        });
+      }
       onSaved();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not register this vehicle.");
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : isEditing
+            ? "Could not update this vehicle."
+            : "Could not register this vehicle.",
+      );
     } finally {
       setSaving(false);
     }
@@ -367,7 +408,7 @@ function AddVehicleDialog({
     <NFDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Register a vehicle"
+      title={isEditing ? `Edit ${vehicle.registration_number}` : "Register a vehicle"}
       description="A registration number can belong to one flat at a time."
       size="lg"
       footer={
@@ -378,9 +419,9 @@ function AddVehicleDialog({
           <NFButton
             onClick={submit}
             loading={saving}
-            disabled={!flatId || registration.trim().length < 4}
+            disabled={!isEditing && (!flatId || registration.trim().length < 4)}
           >
-            Register
+            {isEditing ? "Save changes" : "Register"}
           </NFButton>
         </div>
       }

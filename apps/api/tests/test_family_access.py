@@ -159,6 +159,38 @@ async def test_a_society_admins_menu_is_the_society_not_a_household(
     } <= keys
 
 
+async def test_a_custom_admin_role_with_family_manage_does_not_see_my_family(
+    client: AsyncClient, society_a: SocietyFixture
+) -> None:
+    """A custom role granted `family.manage` without `resident.manage` is not
+    a flat admin, so My Family must stay hidden from its navigation."""
+    role = await client.post(
+        "/roles",
+        headers=auth(society_a.admin_token),
+        json={
+            "code": f"CUSTOM_ADMIN_{uuid.uuid4().hex[:6].upper()}",
+            "name": "Custom Admin",
+            "permissions": ["family.manage", "resident.read", "user.read"],
+        },
+    )
+    assert role.status_code == 201, role.text
+    role_code = role.json()["data"]["code"]
+
+    email = f"custom-admin-{uuid.uuid4().hex[:8]}@test.nestflow.in"
+    created = await client.post(
+        "/users",
+        headers=auth(society_a.admin_token),
+        json={"email": email, "full_name": "Custom Admin", "role_codes": [role_code]},
+    )
+    assert created.status_code == 201, created.text
+
+    nav = (await client.get("/auth/me", headers=auth(f"dev:{email}"))).json()["data"][
+        "navigation"
+    ]
+    keys = {i["key"] for i in nav}
+    assert "family" not in keys, "My Family is only for flat admins"
+
+
 async def test_a_flat_admin_cannot_touch_another_flats_household(
     client: AsyncClient, society_a: SocietyFixture, household: dict[str, Any]
 ) -> None:

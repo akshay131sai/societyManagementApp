@@ -18,7 +18,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request, status
 
-from app.api.deps import TenantSession, require_permission
+from app.api.deps import ContextDep, TenantSession, require_permission
 from app.auth.principal import Principal
 from app.core.permissions import Permission
 from app.schemas.common import Envelope, Page, PageParams, ok
@@ -511,10 +511,18 @@ async def remove_pet(
     summary="Everything a resident's home screen needs",
 )
 async def resident_dashboard(
+    context: ContextDep,
     tenant: TenantSession,
     principal: Annotated[Principal, Depends(require_permission(Permission.BILLING_READ))],
 ) -> dict[str, Any]:
-    return ok(await ResidentDashboardService(tenant).build(principal))
+    data = await ResidentDashboardService(tenant).build(principal)
+    sub = context.subscription
+    data["subscription_status"] = sub.status.value if sub else "NONE"
+    data["subscription_plan_name"] = sub.plan.name if sub and sub.plan else None
+    data["subscription_days_remaining"] = (
+        max((sub.end_date - date.today()).days, 0) if sub else 0
+    )
+    return ok(data)
 
 
 @router.get(

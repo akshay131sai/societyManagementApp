@@ -92,6 +92,7 @@ from app.schemas.operations import (
 )
 from app.services.audit import AuditService, diff
 from app.services.notifications import Category, NotificationService
+from app.services.storage import StorageService, decode_base64_image
 
 log = structlog.get_logger(__name__)
 
@@ -193,6 +194,28 @@ def _flat_number(obj: Any) -> str | None:
     return getattr(flat, "flat_number", None) if flat is not None else None
 
 
+def _flat_location_fields(obj: Any) -> dict[str, Any]:
+    flat = getattr(obj, "flat", None)
+    if flat is None:
+        return {
+            "flat_number": None,
+            "floor_number": None,
+            "floor_name": None,
+            "block_name": None,
+            "building_name": None,
+        }
+    floor = getattr(flat, "floor", None)
+    block = getattr(floor, "block", None) if floor is not None else None
+    building = getattr(block, "building", None) if block is not None else None
+    return {
+        "flat_number": getattr(flat, "flat_number", None),
+        "floor_number": getattr(floor, "number", None) if floor is not None else None,
+        "floor_name": getattr(floor, "display_name", None) if floor is not None else None,
+        "block_name": getattr(block, "name", None) if block is not None else None,
+        "building_name": getattr(building, "name", None) if building is not None else None,
+    }
+
+
 def _building_name(obj: Any) -> str | None:
     building = getattr(obj, "building", None)
     return getattr(building, "name", None) if building is not None else None
@@ -246,11 +269,16 @@ def _complaint_dict(c: Complaint, *, comment_count: int = 0) -> dict[str, Any]:
     now = _now()
     created = c.created_at or now
     reference = c.resolved_at or now
+    loc = _flat_location_fields(c)
     return {
         "id": c.id,
         "ticket_number": c.ticket_number,
         "flat_id": c.flat_id,
-        "flat_number": _flat_number(c),
+        "flat_number": loc["flat_number"],
+        "floor_number": loc["floor_number"],
+        "floor_name": loc["floor_name"],
+        "block_name": loc["block_name"],
+        "building_name": loc["building_name"],
         "raised_by": c.raised_by,
         "raised_by_name": c.raised_by_name,
         "title": c.title,
@@ -259,6 +287,7 @@ def _complaint_dict(c: Complaint, *, comment_count: int = 0) -> dict[str, Any]:
         "priority": c.priority,
         "status": c.status,
         "location": c.location,
+        "photo_url": c.photo_url,
         "assigned_to": c.assigned_to,
         "assignee_name": _assignee_name(c),
         "assigned_department": c.assigned_department,
@@ -303,8 +332,15 @@ class ComplaintService:
 
     # -- scoping ------------------------------------------------------------ #
 
+    def _is_maintenance_viewer(self, principal: Principal) -> bool:
+        return principal.has(Permission.MAINTENANCE_READ) or principal.has(
+            Permission.MAINTENANCE_TASK_PROGRESS
+        )
+
     def _owner_scope(self, principal: Principal) -> list[uuid.UUID] | None:
-        if principal.is_scoped_to_own(Permission.COMPLAINT_READ):
+        if principal.is_scoped_to_own(
+            Permission.COMPLAINT_READ
+        ) and not self._is_maintenance_viewer(principal):
             return sorted(principal.flat_ids)
         return None
 
@@ -440,6 +476,17 @@ class ComplaintService:
         # INSERT has actually run.
         await self.tenant.refresh(complaint)
 
+        if payload.photo_base64:
+            img_bytes, ext = decode_base64_image(payload.photo_base64, payload.photo_filename)
+            complaint.photo_url = StorageService.save_image(
+                folder="complaints",
+                prefix=str(complaint.id),
+                data=img_bytes,
+                ext=ext,
+            )
+            await self.tenant.flush()
+            await self.tenant.refresh(complaint)
+
         await self._timeline(
             complaint,
             f"Ticket raised by {complaint.raised_by_name}.",
@@ -447,11 +494,29 @@ class ComplaintService:
             system=True,
         )
 
+        loc = _flat_location_fields(complaint)
+        where_bits: list[str] = []
+        if loc["flat_number"]:
+            where_bits.append(f"Flat {loc['flat_number']}")
+        if loc["floor_name"]:
+            where_bits.append(loc["floor_name"])
+        where_label = f" · {' · '.join(where_bits)}" if where_bits else ""
+
+        notify_ids = await self.recipients.users_with_permission(Permission.COMPLAINT_MANAGE)
+        for uid in await self.recipients.users_with_permission(
+            Permission.MAINTENANCE_TASK_PROGRESS
+        ):
+            if uid not in notify_ids:
+                notify_ids.append(uid)
+
         await self.notifications.notify(
-            await self.recipients.users_with_permission(Permission.COMPLAINT_MANAGE),
+            notify_ids,
             category=Category.COMPLAINT_RAISED,
             title=f"New complaint: {complaint.title}",
-            body=f"{complaint.ticket_number} · {complaint.category.value.replace('_', ' ').title()}",
+            body=(
+                f"{complaint.ticket_number}{where_label} · "
+                f"{complaint.category.value.replace('_', ' ').title()}"
+            ),
             link=f"/app/complaints/{complaint.id}",
             payload={"complaint_id": str(complaint.id), "priority": complaint.priority.value},
             exclude=principal.tenant_user_id,
@@ -502,6 +567,60 @@ class ComplaintService:
                 {k: str(v) for k, v in before.items()},
                 {k: str(v) for k, v in _complaint_dict(complaint).items()},
             ),
+            request_id=request_id,
+        )
+        return _complaint_dict(complaint)
+
+    async def attach_photo(
+        self,
+        complaint_id: uuid.UUID,
+        photo_url: str,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        complaint = await self._load(complaint_id, principal)
+        if not self._can_manage(principal) and complaint.raised_by != principal.tenant_user_id:
+            raise NotFoundError("Complaint")
+        old_url = complaint.photo_url
+        complaint.photo_url = photo_url
+        await self.tenant.flush()
+        await self.tenant.refresh(complaint)
+        if old_url and old_url != photo_url:
+            StorageService.delete_file(old_url)
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.COMPLAINT_UPDATED,
+            principal=principal,
+            target_type="complaints",
+            target_id=complaint.id,
+            changes={"after": {"photo_url": photo_url}},
+            request_id=request_id,
+        )
+        return _complaint_dict(complaint)
+
+    async def delete_photo(
+        self,
+        complaint_id: uuid.UUID,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        complaint = await self._load(complaint_id, principal)
+        if not self._can_manage(principal) and complaint.raised_by != principal.tenant_user_id:
+            raise NotFoundError("Complaint")
+        old_url = complaint.photo_url
+        complaint.photo_url = None
+        await self.tenant.flush()
+        await self.tenant.refresh(complaint)
+        StorageService.delete_file(old_url)
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.COMPLAINT_UPDATED,
+            principal=principal,
+            target_type="complaints",
+            target_id=complaint.id,
+            changes={"after": {"photo_url": None}},
             request_id=request_id,
         )
         return _complaint_dict(complaint)

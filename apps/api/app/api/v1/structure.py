@@ -44,6 +44,10 @@ from app.schemas.structure import (
     ResidentUpdate,
     StructureSummary,
     StructureTreeNode,
+    VaccinationCreate,
+    VaccinationListResponse,
+    VaccinationRead,
+    VaccinationUpdate,
 )
 from app.services.structure import (
     BlockService,
@@ -53,6 +57,7 @@ from app.services.structure import (
     FloorService,
     ResidentService,
     StructureOverviewService,
+    VaccinationService,
     sync_flat_count,
 )
 
@@ -575,6 +580,86 @@ async def update_family_member(
             member_id, body, principal, request_id=_rid(request)
         ),
         message="Family member updated.",
+    )
+
+
+@router.get(
+    "/family-members/{member_id}/vaccinations",
+    response_model=Envelope[VaccinationListResponse],
+    summary="List vaccination records and status summary for a family member",
+)
+async def list_family_vaccinations(
+    member_id: uuid.UUID,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.RESIDENT_READ))],
+) -> dict[str, Any]:
+    return ok(await VaccinationService(tenant).list_for_member(member_id, principal))
+
+
+@router.post(
+    "/family-members/{member_id}/vaccinations",
+    response_model=Envelope[VaccinationRead],
+    status_code=201,
+    summary="Add a manual vaccination entry",
+)
+async def create_family_vaccination(
+    member_id: uuid.UUID,
+    body: VaccinationCreate,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.FAMILY_MANAGE))],
+) -> dict[str, Any]:
+    return ok(
+        await VaccinationService(tenant).create(member_id, body, principal),
+        message="Vaccination entry added.",
+    )
+
+
+@router.patch(
+    "/family-members/{member_id}/vaccinations/{vaccination_id}",
+    response_model=Envelope[VaccinationRead],
+    summary="Update or mark a vaccination completed",
+)
+async def update_family_vaccination(
+    member_id: uuid.UUID,
+    vaccination_id: uuid.UUID,
+    body: VaccinationUpdate,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.FAMILY_MANAGE))],
+) -> dict[str, Any]:
+    return ok(
+        await VaccinationService(tenant).update(member_id, vaccination_id, body, principal),
+        message="Vaccination updated.",
+    )
+
+
+@router.delete(
+    "/family-members/{member_id}/vaccinations/{vaccination_id}",
+    response_model=Envelope[dict],
+    summary="Delete a vaccination entry",
+)
+async def delete_family_vaccination(
+    member_id: uuid.UUID,
+    vaccination_id: uuid.UUID,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.FAMILY_MANAGE))],
+) -> dict[str, Any]:
+    await VaccinationService(tenant).delete(member_id, vaccination_id, principal)
+    return ok({"deleted": True}, message="Vaccination deleted.")
+
+
+@router.post(
+    "/family-members/{member_id}/vaccinations/seed-schedule",
+    response_model=Envelope[VaccinationListResponse],
+    summary="Populate standard India UIP infant vaccination schedule from date of birth",
+)
+async def seed_family_vaccination_schedule(
+    member_id: uuid.UUID,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.FAMILY_MANAGE))],
+) -> dict[str, Any]:
+    return ok(
+        await VaccinationService(tenant).seed_standard_schedule(member_id, principal),
+        message="Standard vaccination schedule loaded.",
     )
 
 

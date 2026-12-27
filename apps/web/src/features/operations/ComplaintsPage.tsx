@@ -17,6 +17,7 @@
 
 import {
   AlertTriangle,
+  Camera,
   Clock,
   Filter,
   Lock,
@@ -25,6 +26,7 @@ import {
   Send,
   Star,
   UserCog,
+  X,
 } from "lucide-react";
 import * as React from "react";
 
@@ -177,12 +179,24 @@ export default function ComplaintsPage() {
       key: "ticket",
       header: "Ticket",
       render: (c) => (
-        <div className="min-w-0">
-          <p className="truncate font-medium text-[var(--nf-text)]">{c.title}</p>
-          <p className="mt-0.5 font-mono text-[11px] text-[var(--nf-text-subtle)]">
-            {c.ticket_number}
-            {c.flat_number ? ` · ${c.flat_number}` : " · Common area"}
-          </p>
+        <div className="flex items-center gap-3 min-w-0">
+          {c.photo_url ? (
+            <img
+              src={c.photo_url}
+              alt={c.title}
+              className="size-10 shrink-0 rounded-[var(--nf-radius-sm)] border border-[var(--nf-border)] object-cover"
+            />
+          ) : null}
+          <div className="min-w-0">
+            <p className="truncate font-medium text-[var(--nf-text)]">{c.title}</p>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--nf-text-subtle)]">
+              {c.ticket_number}
+              {c.flat_number ? ` · Flat ${c.flat_number}` : " · Common area"}
+              {c.floor_name ? ` · ${c.floor_name}` : ""}
+              {c.building_name ? ` · ${c.building_name}` : ""}
+              {c.raised_by_name ? ` · by ${c.raised_by_name}` : ""}
+            </p>
+          </div>
         </div>
       ),
     },
@@ -414,7 +428,7 @@ export default function ComplaintsPage() {
 /* Detail                                                                     */
 /* -------------------------------------------------------------------------- */
 
-function ComplaintDialog({
+export function ComplaintDialog({
   complaintId,
   canManage,
   onClose,
@@ -524,10 +538,33 @@ function ComplaintDialog({
             <NFStatusBadge status={detail.priority} tone={PRIORITY_TONE[detail.priority]} />
             <span className="text-[13px] text-[var(--nf-text-muted)]">
               {categoryLabel(detail.category)}
-              {detail.flat_number ? ` · ${detail.flat_number}` : " · Common area"}
+              {detail.flat_number ? ` · Flat ${detail.flat_number}` : " · Common area"}
+              {detail.floor_name ? ` · ${detail.floor_name}` : ""}
+              {detail.building_name ? ` · ${detail.building_name}` : ""}
               {detail.location ? ` · ${detail.location}` : ""}
             </span>
           </div>
+
+          {detail.photo_url && (
+            <div className="relative overflow-hidden rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-background)]">
+              <a href={detail.photo_url} target="_blank" rel="noreferrer" className="block">
+                <img
+                  src={detail.photo_url}
+                  alt={detail.title}
+                  className="max-h-80 w-full object-contain"
+                />
+              </a>
+              <button
+                type="button"
+                aria-label="Delete photo"
+                disabled={busy}
+                onClick={() => run(() => api.delete(`/complaints/${detail.id}/photo`))}
+                className="absolute right-2 top-2 rounded-md bg-[var(--nf-danger)] px-2.5 py-1 text-[11px] font-semibold text-white shadow hover:opacity-90"
+              >
+                Delete photo
+              </button>
+            </div>
+          )}
 
           {detail.due_by && (
             <p
@@ -770,7 +807,7 @@ function TransitionDialog({
 /* Raise                                                                      */
 /* -------------------------------------------------------------------------- */
 
-function RaiseDialog({
+export function RaiseDialog({
   open,
   onOpenChange,
   onSaved,
@@ -784,28 +821,65 @@ function RaiseDialog({
   const [category, setCategory] = React.useState<ComplaintCategory>("PLUMBING");
   const [priority, setPriority] = React.useState<Priority>("MEDIUM");
   const [location, setLocation] = React.useState("");
+  const [photoFile, setPhotoFile] = React.useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const fileRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     setTitle("");
     setDescription("");
     setLocation("");
+    setPhotoFile(null);
+    setPhotoPreview(null);
     setError(null);
   }, [open]);
 
+  React.useEffect(() => {
+    return () => {
+      if (photoPreview) URL.revokeObjectURL(photoPreview);
+    };
+  }, [photoPreview]);
+
+  function onPickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(f);
+    setPhotoPreview(URL.createObjectURL(f));
+  }
+
+  function clearPhoto() {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
   async function submit() {
+    const cleanDesc = description.trim();
+    if (!cleanDesc) {
+      setError("Please describe the issue.");
+      return;
+    }
+    const cleanTitle = title.trim() || cleanDesc.split("\n")[0].slice(0, 80);
     setSaving(true);
     setError(null);
     try {
-      await api.post("/complaints", {
-        title,
-        description,
+      const created = await api.post<Complaint>("/complaints", {
+        title: cleanTitle,
+        description: cleanDesc,
         category,
         priority,
-        location: location || null,
+        location: location.trim() || null,
       });
+      if (photoFile && created?.id) {
+        const fd = new FormData();
+        fd.append("file", photoFile);
+        await api.post(`/complaints/${created.id}/photo`, fd);
+      }
       onSaved();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not raise this complaint.");
@@ -818,19 +892,15 @@ function RaiseDialog({
     <NFDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Raise a complaint"
-      description="You will get a ticket number you can quote to the office."
+      title="Lodge a complaint"
+      description="Take or upload a photo of the issue, describe it, and submit."
       footer={
         <div className="flex justify-end gap-2">
           <NFButton variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </NFButton>
-          <NFButton
-            onClick={submit}
-            loading={saving}
-            disabled={!title.trim() || !description.trim()}
-          >
-            Raise
+          <NFButton onClick={submit} loading={saving} disabled={!description.trim()}>
+            Submit Complaint
           </NFButton>
         </div>
       }
@@ -845,27 +915,64 @@ function RaiseDialog({
           </p>
         )}
 
-        <NFField label="What is wrong?" htmlFor="n-title" required>
-          <NFInput
-            id="n-title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Tap dripping in the kitchen"
-            autoFocus
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-[var(--nf-text)]">
+            Photo (optional)
+          </p>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            capture="environment"
+            className="hidden"
+            onChange={onPickPhoto}
           />
-        </NFField>
+          {photoPreview ? (
+            <div className="relative overflow-hidden rounded-[var(--nf-radius)] border border-[var(--nf-border)]">
+              <img src={photoPreview} alt="Issue preview" className="max-h-52 w-full object-cover" />
+              <button
+                type="button"
+                aria-label="Remove photo"
+                onClick={clearPhoto}
+                className="absolute right-2 top-2 inline-flex size-7 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black/80"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-[var(--nf-radius)] border border-dashed border-[var(--nf-border)] bg-[var(--nf-background)] px-4 py-5 text-sm font-medium text-[var(--nf-text-muted)] transition hover:border-[var(--nf-primary)] hover:text-[var(--nf-primary)]"
+            >
+              <Camera className="size-5" />
+              Take Photo / Upload Image
+            </button>
+          )}
+        </div>
 
         <NFField
-          label="Tell us more"
+          label="Issue description"
           htmlFor="n-desc"
           required
-          hint="When it started, and anything that has been tried already."
+          hint="Describe what went wrong, when it started, and any helpful details."
         >
           <NFTextarea
             id="n-desc"
             rows={4}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
+            placeholder="Kitchen tap is leaking continuously under the sink…"
+            autoFocus
+          />
+        </NFField>
+
+        <NFField label="Short title" htmlFor="n-title" hint="Optional — defaults to your description">
+          <NFInput
+            id="n-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Tap dripping in the kitchen"
           />
         </NFField>
 
@@ -907,7 +1014,7 @@ function RaiseDialog({
             id="n-loc"
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Kitchen sink, basement 2, lobby…"
+            placeholder="Kitchen sink, bathroom, balcony…"
           />
         </NFField>
       </div>

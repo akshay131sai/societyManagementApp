@@ -5,9 +5,15 @@ import {
   DrawerContentScrollView,
   type DrawerContentComponentProps,
 } from "@react-navigation/drawer";
-import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
+import {
+  createNavigationContainerRef,
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+} from "@react-navigation/native";
+import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -23,12 +29,19 @@ import { Avatar } from "./src/components/Avatar";
 import { ComingSoonScreen } from "./src/screens/ComingSoonScreen";
 import { AmenitiesScreen } from "./src/screens/AmenitiesScreen";
 import { AppearanceScreen } from "./src/screens/AppearanceScreen";
+import { BillBuilderScreen } from "./src/screens/BillBuilderScreen";
+import { BillBuilderV2Screen } from "./src/screens/BillBuilderV2Screen";
+import { BillingMasterScreen } from "./src/screens/BillingMasterScreen";
+import { BillsScreen } from "./src/screens/BillsScreen";
+import { BillsV2Screen } from "./src/screens/BillsV2Screen";
 import { ComplaintsScreen } from "./src/screens/ComplaintsScreen";
 import { DashboardScreen, type TabKey } from "./src/screens/DashboardScreen";
+import { FamilyScreen } from "./src/screens/FamilyScreen";
 import { FlatsScreen } from "./src/screens/FlatsScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { NoticesScreen } from "./src/screens/NoticesScreen";
 import { ParkingScreen } from "./src/screens/ParkingScreen";
+import { PaymentsScreen } from "./src/screens/PaymentsScreen";
 import { PetsScreen } from "./src/screens/PetsScreen";
 import { ProfileScreen } from "./src/screens/ProfileScreen";
 import { ReportsScreen } from "./src/screens/ReportsScreen";
@@ -36,10 +49,19 @@ import { SecurityScreen } from "./src/screens/SecurityScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { StructureScreen } from "./src/screens/StructureScreen";
 import { UsersScreen } from "./src/screens/UsersScreen";
+import { UtilityIntegrationsScreen } from "./src/screens/UtilityIntegrationsScreen";
+import { UtilityScreen } from "./src/screens/UtilityScreen";
 import { VehiclesScreen } from "./src/screens/VehiclesScreen";
 import { VisitorsScreen } from "./src/screens/VisitorsScreen";
 import { WorkScreen } from "./src/screens/WorkScreen";
-import { api, loadSessionConfig, saveSessionEmail } from "./src/services/api";
+import { Viewer3DScreen } from "./src/features/viewer3d/Viewer3DScreen";
+import { api, loadSessionConfig, resolveMediaUrl, saveSessionEmail } from "./src/services/api";
+import {
+  registerForPushNotificationsAsync,
+  routeKeyFromLink,
+  unregisterPushTokenAsync,
+  type PushRegistrationStatus,
+} from "./src/services/notifications";
 import { AppThemeProvider, useAppTheme } from "./src/ThemeContext";
 import { COLORS, formatRole } from "./src/theme";
 import type { MeResponse, NavItem } from "./src/types";
@@ -53,10 +75,26 @@ const FALLBACK_NAV: NavItem[] = [
   { key: "users", label: "Users & Roles", icon: "UserCog", path: "/app/users" },
 ];
 
+const FLAT_ADMIN_ROLES = new Set(["FLAT_OWNER", "FLAT_CO_ADMIN"]);
+
+function canAccessFamily(principal: MeResponse["principal"]): boolean {
+  const isFlatAdmin = principal.roles.some((r) => FLAT_ADMIN_ROLES.has(r));
+  const isSocietyScoped =
+    principal.roles.includes("SOCIETY_ADMIN") ||
+    principal.permissions.includes("resident.manage");
+  return (
+    isFlatAdmin &&
+    !isSocietyScoped &&
+    principal.permissions.includes("family.manage")
+  );
+}
+
 function iconForNavKey(key: string): keyof typeof Ionicons.glyphMap {
   switch (key) {
     case "dashboard":
       return "grid-outline";
+    case "3d-view":
+      return "cube-outline";
     case "buildings":
       return "git-network-outline";
     case "flats":
@@ -67,6 +105,8 @@ function iconForNavKey(key: string): keyof typeof Ionicons.glyphMap {
       return "people-circle-outline";
     case "users":
       return "person-circle-outline";
+    case "billing-master":
+      return "pricetag-outline";
     case "bill-builder":
     case "bill-builder-v2":
       return "calculator-outline";
@@ -79,6 +119,8 @@ function iconForNavKey(key: string): keyof typeof Ionicons.glyphMap {
       return "water-outline";
     case "electricity":
       return "flash-outline";
+    case "utility-integrations":
+      return "sync-outline";
     case "parking":
       return "car-sport-outline";
     case "vehicles":
@@ -135,6 +177,10 @@ function CustomDrawerContent({
   const { theme } = useAppTheme();
   const activeRouteName = state.routes[state.index]?.name;
   const primaryRole = me.principal.roles[0] ? formatRole(me.principal.roles[0]) : "Member";
+  const isFlatScoped =
+    !me.principal.permissions.includes("resident.manage") &&
+    (me.principal.flat_numbers?.length ?? 0) > 0;
+  const flatLabel = isFlatScoped ? `Flat ${me.principal.flat_numbers!.join(", ")}` : null;
 
   return (
     <SafeAreaView
@@ -169,7 +215,10 @@ function CustomDrawerContent({
           >
             {me.principal.display_name || me.principal.email}
           </Text>
-          <Text style={[styles.drawerRole, { color: theme.primary }]}>{primaryRole}</Text>
+          <Text style={[styles.drawerRole, { color: theme.primary }]}>
+            {primaryRole}
+            {flatLabel ? ` · ${flatLabel}` : ""}
+          </Text>
         </View>
       </View>
 
@@ -232,24 +281,68 @@ function CustomDrawerContent({
 function AuthenticatedDrawer({
   me,
   onSignOut,
+  onProfileUpdated,
+  pushStatus,
+  pushMessage,
+  onRefreshPush,
 }: {
   me: MeResponse;
   onSignOut: () => void;
+  onProfileUpdated: (patch: Partial<MeResponse["principal"]>) => void;
+  pushStatus: PushRegistrationStatus;
+  pushMessage?: string;
+  onRefreshPush: () => Promise<void>;
 }) {
   const { theme } = useAppTheme();
+  const navigationRef = useMemo(() => createNavigationContainerRef<Record<string, undefined>>(), []);
   const navItems = useMemo(() => {
     const raw = me.navigation && me.navigation.length > 0 ? me.navigation : FALLBACK_NAV;
     const seen = new Set<string>();
-    return raw.filter((item) => {
+    const list = raw.filter((item) => {
       if (!item.key || seen.has(item.key)) return false;
+      if (item.key === "family" && !canAccessFamily(me.principal)) return false;
       seen.add(item.key);
       return true;
     });
-  }, [me.navigation]);
+    // Ensure "3D View" is always available in the drawer right after Dashboard
+    if (!seen.has("3d-view")) {
+      const dashIdx = list.findIndex((i) => i.key === "dashboard");
+      const entry: NavItem = {
+        key: "3d-view",
+        label: "3D View",
+        icon: "Box",
+        path: "/app/3d-view",
+      };
+      if (dashIdx >= 0) {
+        list.splice(dashIdx + 1, 0, entry);
+      } else {
+        list.unshift(entry);
+      }
+    }
+    return list;
+  }, [me.navigation, me.principal]);
 
   const initialRoute = navItems.some((i) => i.key === "dashboard")
     ? "dashboard"
     : navItems[0]?.key ?? "dashboard";
+
+  useEffect(() => {
+    const navigateFromResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const data = response.notification.request.content.data as { link?: string } | undefined;
+      const target = routeKeyFromLink(data?.link);
+      if (!target || !navigationRef.isReady()) return;
+      const allowed = target === "profile" || navItems.some((n) => n.key === target);
+      navigationRef.navigate(allowed ? target : initialRoute);
+    };
+
+    const sub = Notifications.addNotificationResponseReceivedListener(navigateFromResponse);
+    void Notifications.getLastNotificationResponseAsync().then(navigateFromResponse).catch(() => undefined);
+
+    return () => {
+      sub.remove();
+    };
+  }, [initialRoute, navItems, navigationRef]);
 
   const navTheme = useMemo(() => {
     const base = theme.isDark ? DarkTheme : DefaultTheme;
@@ -267,7 +360,7 @@ function AuthenticatedDrawer({
   }, [theme]);
 
   return (
-    <NavigationContainer theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme}>
       <Drawer.Navigator
         initialRouteName={initialRoute}
         screenOptions={({ navigation }) => ({
@@ -290,19 +383,40 @@ function AuthenticatedDrawer({
             width: 290,
             backgroundColor: theme.sidebar,
           },
-          headerRight: () => (
-            <Pressable
-              onPress={() => navigation.navigate("profile")}
-              style={{ marginRight: 14 }}
-              accessibilityLabel="Open profile"
-            >
-              <Avatar
-                name={me.principal.display_name || me.principal.email}
-                imageUrl={null}
-                size={34}
-              />
-            </Pressable>
-          ),
+          headerRight: () => {
+            const isFlatScoped =
+              !me.principal.permissions.includes("resident.manage") &&
+              (me.principal.flat_numbers?.length ?? 0) > 0;
+            return (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginRight: 14 }}>
+                {isFlatScoped ? (
+                  <Pressable
+                    onPress={() => navigation.navigate("flats")}
+                    style={{
+                      backgroundColor: theme.primarySubtle,
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: theme.primary }}>
+                      Flat {me.principal.flat_numbers![0]}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  onPress={() => navigation.navigate("profile")}
+                  accessibilityLabel="Open profile"
+                >
+                  <Avatar
+                    name={me.principal.display_name || me.principal.email}
+                    imageUrl={resolveMediaUrl(me.principal.avatar_url)}
+                    size={34}
+                  />
+                </Pressable>
+              </View>
+            );
+          },
         })}
         drawerContent={(props) => (
           <CustomDrawerContent
@@ -317,7 +431,10 @@ function AuthenticatedDrawer({
           <Drawer.Screen
             key={item.key}
             name={item.key}
-            options={{ title: item.label }}
+            options={{
+              title: item.label,
+              ...(item.key === "3d-view" ? { swipeEnabled: false } : {}),
+            }}
           >
             {({ navigation }) => {
               if (item.key === "dashboard") {
@@ -328,12 +445,16 @@ function AuthenticatedDrawer({
                   />
                 );
               }
+              if (item.key === "3d-view") {
+                return <Viewer3DScreen />;
+              }
               if (item.key === "users") {
-                return <UsersScreen />;
+                return <UsersScreen principal={me.principal} />;
               }
               if (item.key === "buildings") {
                 return (
                   <StructureScreen
+                    principal={me.principal}
                     onOpenFlats={() => {
                       if (navItems.some((n) => n.key === "flats")) {
                         navigation.navigate("flats");
@@ -343,7 +464,74 @@ function AuthenticatedDrawer({
                 );
               }
               if (item.key === "flats") {
-                return <FlatsScreen />;
+                return <FlatsScreen principal={me.principal} />;
+              }
+              if (item.key === "family") {
+                return <FamilyScreen />;
+              }
+              if (item.key === "billing-master") {
+                return (
+                  <BillingMasterScreen
+                    onOpenBillBuilder={() => {
+                      if (navItems.some((n) => n.key === "bill-builder")) {
+                        navigation.navigate("bill-builder");
+                      }
+                    }}
+                  />
+                );
+              }
+              if (item.key === "bill-builder") {
+                return (
+                  <BillBuilderScreen
+                    onOpenBills={() => {
+                      if (navItems.some((n) => n.key === "bills")) {
+                        navigation.navigate("bills");
+                      }
+                    }}
+                    onOpenBillingMaster={() => {
+                      if (navItems.some((n) => n.key === "billing-master")) {
+                        navigation.navigate("billing-master");
+                      }
+                    }}
+                  />
+                );
+              }
+              if (item.key === "bill-builder-v2") {
+                return (
+                  <BillBuilderV2Screen
+                    onOpenBillsV2={() => {
+                      if (navItems.some((n) => n.key === "bills-v2")) {
+                        navigation.navigate("bills-v2");
+                      }
+                    }}
+                  />
+                );
+              }
+              if (item.key === "bills") {
+                return <BillsScreen principal={me.principal} />;
+              }
+              if (item.key === "bills-v2") {
+                return <BillsV2Screen />;
+              }
+              if (item.key === "payments") {
+                return (
+                  <PaymentsScreen
+                    onOpenBills={() => {
+                      if (navItems.some((n) => n.key === "bills")) {
+                        navigation.navigate("bills");
+                      }
+                    }}
+                  />
+                );
+              }
+              if (item.key === "water") {
+                return <UtilityScreen utility="water" principal={me.principal} />;
+              }
+              if (item.key === "electricity") {
+                return <UtilityScreen utility="electricity" principal={me.principal} />;
+              }
+              if (item.key === "utility-integrations") {
+                return <UtilityIntegrationsScreen />;
               }
               if (item.key === "parking") {
                 return <ParkingScreen principal={me.principal} />;
@@ -395,7 +583,16 @@ function AuthenticatedDrawer({
             drawerItemStyle: { display: "none" },
           }}
         >
-          {() => <ProfileScreen me={me} onSignOut={onSignOut} />}
+          {() => (
+            <ProfileScreen
+              me={me}
+              onSignOut={onSignOut}
+              onProfileUpdated={onProfileUpdated}
+              pushStatus={pushStatus}
+              pushMessage={pushMessage}
+              onRefreshPush={onRefreshPush}
+            />
+          )}
         </Drawer.Screen>
       </Drawer.Navigator>
     </NavigationContainer>
@@ -405,15 +602,30 @@ function AuthenticatedDrawer({
 function ThemedAuthenticatedShell({
   me,
   onSignOut,
+  onProfileUpdated,
+  pushStatus,
+  pushMessage,
+  onRefreshPush,
 }: {
   me: MeResponse;
   onSignOut: () => void;
+  onProfileUpdated: (patch: Partial<MeResponse["principal"]>) => void;
+  pushStatus: PushRegistrationStatus;
+  pushMessage?: string;
+  onRefreshPush: () => Promise<void>;
 }) {
   const { theme } = useAppTheme();
   return (
     <View style={[styles.flex, { backgroundColor: theme.background }]}>
       <StatusBar style={theme.isDark ? "light" : "dark"} />
-      <AuthenticatedDrawer me={me} onSignOut={onSignOut} />
+      <AuthenticatedDrawer
+        me={me}
+        onSignOut={onSignOut}
+        onProfileUpdated={onProfileUpdated}
+        pushStatus={pushStatus}
+        pushMessage={pushMessage}
+        onRefreshPush={onRefreshPush}
+      />
     </View>
   );
 }
@@ -421,6 +633,16 @@ function ThemedAuthenticatedShell({
 function MainApp() {
   const [booting, setBooting] = useState(true);
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>("undetermined");
+  const [pushMessage, setPushMessage] = useState<string | undefined>(undefined);
+  const pushTokenRef = useRef<string | null>(null);
+
+  const registerPush = async (promptIfNeeded: boolean) => {
+    const res = await registerForPushNotificationsAsync(promptIfNeeded);
+    pushTokenRef.current = res.token;
+    setPushStatus(res.status);
+    setPushMessage(res.message);
+  };
 
   useEffect(() => {
     (async () => {
@@ -438,7 +660,17 @@ function MainApp() {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!me) {
+      pushTokenRef.current = null;
+      return;
+    }
+    void registerPush(true);
+  }, [me?.principal.id, me?.society?.id]);
+
   const handleSignOut = async () => {
+    await unregisterPushTokenAsync(pushTokenRef.current);
+    pushTokenRef.current = null;
     await saveSessionEmail(null);
     setMe(null);
   };
@@ -463,7 +695,18 @@ function MainApp() {
 
   return (
     <AppThemeProvider key={me.society?.id ?? me.principal.id} initialTheme={me.theme}>
-      <ThemedAuthenticatedShell me={me} onSignOut={() => void handleSignOut()} />
+      <ThemedAuthenticatedShell
+        me={me}
+        onSignOut={() => void handleSignOut()}
+        onProfileUpdated={(patch) =>
+          setMe((prev) =>
+            prev ? { ...prev, principal: { ...prev.principal, ...patch } } : prev,
+          )
+        }
+        pushStatus={pushStatus}
+        pushMessage={pushMessage}
+        onRefreshPush={() => registerPush(true)}
+      />
     </AppThemeProvider>
   );
 }

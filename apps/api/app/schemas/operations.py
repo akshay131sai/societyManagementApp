@@ -65,6 +65,8 @@ class ComplaintCreate(BaseModel):
     priority: Priority = Priority.MEDIUM
     flat_id: uuid.UUID | None = None
     location: Annotated[str | None, Field(max_length=200)] = None
+    photo_base64: str | None = None
+    photo_filename: Annotated[str | None, Field(max_length=200)] = None
 
     @field_validator("title")
     @classmethod
@@ -80,6 +82,7 @@ class ComplaintUpdate(BaseModel):
     category: ComplaintCategory | None = None
     priority: Priority | None = None
     location: Annotated[str | None, Field(max_length=200)] = None
+    photo_url: Annotated[str | None, Field(max_length=500)] = None
 
 
 class ComplaintAssign(BaseModel):
@@ -143,6 +146,10 @@ class ComplaintRead(BaseModel):
     ticket_number: str
     flat_id: uuid.UUID | None = None
     flat_number: str | None = None
+    floor_number: int | None = None
+    floor_name: str | None = None
+    block_name: str | None = None
+    building_name: str | None = None
     raised_by: uuid.UUID | None = None
     raised_by_name: str
     title: str
@@ -151,6 +158,7 @@ class ComplaintRead(BaseModel):
     priority: Priority
     status: ComplaintStatus
     location: str | None = None
+    photo_url: str | None = None
     assigned_to: uuid.UUID | None = None
     assignee_name: str | None = None
     assigned_department: Department | None = None

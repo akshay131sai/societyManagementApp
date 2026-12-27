@@ -101,7 +101,7 @@ from app.models.tenant.enums import (
     visitor_status_enum,
     visitor_type_enum,
 )
-from app.models.tenant.notification import Notification
+from app.models.tenant.notification import Notification, PushToken
 from app.models.tenant.operations import (
     TICKET_DEFAULT,
     TICKET_SEQUENCE,
@@ -118,6 +118,7 @@ from app.models.tenant.structure import (
     Block,
     Building,
     FamilyMember,
+    FamilyMemberVaccination,
     Flat,
     Floor,
     Resident,
@@ -169,6 +170,7 @@ __all__ = [
     "ElectricityReading",
     "FamilyAccessLevel",
     "FamilyMember",
+    "FamilyMemberVaccination",
     "FamilyRelationship",
     "ElectricityReading",
     "Flat",
@@ -183,6 +185,7 @@ __all__ = [
     "NoticeRead",
     "Notification",
     "NotificationChannel",
+    "PushToken",
     "OccupancyStatus",
     "ParkingSlot",
     "Payment",

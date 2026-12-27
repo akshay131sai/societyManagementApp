@@ -9,7 +9,7 @@
  * screen that needs someone to act.
  */
 
-import { Bird, Cat, Dog, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { Bird, Cat, Dog, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import * as React from "react";
 
 import {
@@ -57,6 +57,7 @@ export default function PetsPage() {
   const [flats, setFlats] = React.useState<Flat[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [addOpen, setAddOpen] = React.useState(false);
+  const [editing, setEditing] = React.useState<Pet | null>(null);
   const [removing, setRemoving] = React.useState<Pet | null>(null);
   const [reload, setReload] = React.useState(0);
 
@@ -123,17 +124,30 @@ export default function PetsPage() {
             header: "",
             className: "text-right",
             render: (p: Pet) => (
-              <NFButton
-                variant="ghost"
-                size="sm"
-                aria-label={`Remove ${p.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRemoving(p);
-                }}
-              >
-                <Trash2 />
-              </NFButton>
+              <div className="inline-flex items-center gap-1">
+                <NFButton
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Edit ${p.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditing(p);
+                  }}
+                >
+                  <Pencil />
+                </NFButton>
+                <NFButton
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove ${p.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRemoving(p);
+                  }}
+                >
+                  <Trash2 />
+                </NFButton>
+              </div>
             ),
           },
         ]
@@ -223,12 +237,19 @@ export default function PetsPage() {
       {canManage && (
         <>
           <AddPetDialog
-            open={addOpen}
-            onOpenChange={setAddOpen}
+            open={addOpen || editing !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setAddOpen(false);
+                setEditing(null);
+              }
+            }}
             flats={flats}
             defaultFlatId={principal?.flat_ids[0] ?? ""}
+            pet={editing}
             onSaved={() => {
               setAddOpen(false);
+              setEditing(null);
               setReload((n) => n + 1);
             }}
           />
@@ -259,14 +280,17 @@ function AddPetDialog({
   onOpenChange,
   flats,
   defaultFlatId,
+  pet,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   flats: Flat[];
   defaultFlatId: string;
+  pet: Pet | null;
   onSaved: () => void;
 }) {
+  const isEditing = pet !== null;
   const [flatId, setFlatId] = React.useState(defaultFlatId);
   const [name, setName] = React.useState("");
   const [type, setType] = React.useState<PetType>("DOG");
@@ -278,29 +302,46 @@ function AddPetDialog({
 
   React.useEffect(() => {
     if (!open) return;
-    setFlatId(defaultFlatId || flats[0]?.id || "");
-    setName("");
-    setBreed("");
-    setExpiry("");
-    setFee("0");
+    setFlatId(pet?.flat_id || defaultFlatId || flats[0]?.id || "");
+    setName(pet?.name ?? "");
+    setType((pet?.pet_type as PetType) ?? "DOG");
+    setBreed(pet?.breed ?? "");
+    setExpiry(pet?.vaccination_expiry ?? "");
+    setFee(pet?.monthly_fee != null ? String(pet.monthly_fee) : "0");
     setError(null);
-  }, [open, defaultFlatId, flats]);
+  }, [open, pet, defaultFlatId, flats]);
 
   async function submit() {
     setSaving(true);
     setError(null);
     try {
-      await api.post("/pets", {
-        flat_id: flatId,
-        name,
-        pet_type: type,
-        breed: breed || null,
-        vaccination_expiry: expiry || null,
-        monthly_fee: fee || "0",
-      });
+      if (isEditing && pet) {
+        await api.patch(`/pets/${pet.id}`, {
+          name,
+          pet_type: type,
+          breed: breed || null,
+          vaccination_expiry: expiry || null,
+          monthly_fee: fee || "0",
+        });
+      } else {
+        await api.post("/pets", {
+          flat_id: flatId,
+          name,
+          pet_type: type,
+          breed: breed || null,
+          vaccination_expiry: expiry || null,
+          monthly_fee: fee || "0",
+        });
+      }
       onSaved();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not register this pet.");
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : isEditing
+            ? "Could not update this pet."
+            : "Could not register this pet.",
+      );
     } finally {
       setSaving(false);
     }
@@ -310,14 +351,14 @@ function AddPetDialog({
     <NFDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Register a pet"
+      title={isEditing ? `Edit ${pet.name}` : "Register a pet"}
       footer={
         <div className="flex justify-end gap-2">
           <NFButton variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </NFButton>
           <NFButton onClick={submit} loading={saving} disabled={!flatId || !name.trim()}>
-            Register
+            {isEditing ? "Save changes" : "Register"}
           </NFButton>
         </div>
       }

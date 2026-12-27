@@ -13,7 +13,7 @@ database, never from the request.
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -28,6 +28,8 @@ from app.models.tenant import (
     BillStatus,
     Block,
     ElectricityReading,
+    FamilyMember,
+    FamilyMemberVaccination,
     Flat,
     Floor,
     MaintenanceBill,
@@ -35,6 +37,7 @@ from app.models.tenant import (
     Payment,
     PaymentStatus,
     Pet,
+    Resident,
     Vehicle,
     WaterReading,
 )
@@ -86,6 +89,19 @@ class ResidentDashboardService:
                 "parking_slots": 0,
                 "pets": 0,
                 "paid_this_year": ZERO,
+                "residents_count": 0,
+                "family_members_count": 0,
+                "household_members_count": 0,
+                "active_roles": sorted(str(r) for r in principal.roles),
+                "vaccination_summary": {
+                    "infants_count": 0,
+                    "total": 0,
+                    "completed": 0,
+                    "overdue": 0,
+                    "due_soon": 0,
+                    "upcoming": 0,
+                },
+                "important_items": [],
             }
 
         flats = list(
@@ -166,6 +182,25 @@ class ResidentDashboardService:
             )
         )
 
+        residents_count = await self._count(Resident, flat_ids)
+        family_members_count = int(
+            await self.tenant.scalar(
+                select(func.count())
+                .select_from(FamilyMember)
+                .join(Resident, Resident.id == FamilyMember.resident_id)
+                .where(
+                    Resident.flat_id.in_(flat_ids),
+                    Resident.is_active.is_(True),
+                    FamilyMember.is_active.is_(True),
+                )
+            )
+            or 0
+        )
+
+        vac_summary, important_items = await self._important_items(
+            flat_ids, today, next_due_bill
+        )
+
         return {
             "flats": [
                 {
@@ -200,7 +235,157 @@ class ResidentDashboardService:
             "parking_slots": await self._count(ParkingSlot, flat_ids),
             "pets": await self._count(Pet, flat_ids),
             "paid_this_year": await self._paid_this_year(flat_ids, today),
+            "residents_count": residents_count,
+            "family_members_count": family_members_count,
+            "household_members_count": residents_count + family_members_count,
+            "active_roles": sorted(str(r) for r in principal.roles),
+            "vaccination_summary": vac_summary,
+            "important_items": important_items,
         }
+
+    async def _important_items(
+        self,
+        flat_ids: list[uuid.UUID],
+        today: date,
+        next_due_bill: MaintenanceBill | None,
+    ) -> tuple[dict[str, int], list[dict[str, Any]]]:
+        """Unified important household status feed: bills, infant & pet vaccines."""
+        items: list[dict[str, Any]] = []
+        soon_cutoff = today + timedelta(days=30)
+
+        # 1. Next due maintenance bill
+        if next_due_bill is not None:
+            bal = next_due_bill.total - next_due_bill.amount_paid
+            if bal > ZERO:
+                st = (
+                    "OVERDUE"
+                    if next_due_bill.due_date < today
+                    else "DUE_SOON"
+                    if next_due_bill.due_date <= soon_cutoff
+                    else "UPCOMING"
+                )
+                items.append(
+                    {
+                        "category": "BILL",
+                        "title": f"Maintenance Bill · {next_due_bill.period_label}",
+                        "subtitle": f"Balance ₹{bal:,.2f} ({next_due_bill.bill_number})",
+                        "due_date": next_due_bill.due_date,
+                        "status": st,
+                        "link": "/app/bills",
+                    }
+                )
+
+        # 2. Infant (<5 yrs) family member vaccinations
+        fm_rows = list(
+            await self.tenant.scalars(
+                select(FamilyMember)
+                .join(Resident, Resident.id == FamilyMember.resident_id)
+                .where(
+                    Resident.flat_id.in_(flat_ids),
+                    Resident.is_active.is_(True),
+                    FamilyMember.is_active.is_(True),
+                )
+            )
+        )
+        infants = 0
+        for fm in fm_rows:
+            if fm.date_of_birth is None or fm.date_of_birth > today:
+                continue
+            try:
+                fifth = fm.date_of_birth.replace(year=fm.date_of_birth.year + 5)
+            except ValueError:
+                fifth = fm.date_of_birth.replace(year=fm.date_of_birth.year + 5, month=2, day=28)
+            if today < fifth:
+                infants += 1
+
+        fm_map = {fm.id: fm.full_name for fm in fm_rows}
+        vac_rows = (
+            list(
+                await self.tenant.scalars(
+                    select(FamilyMemberVaccination)
+                    .where(FamilyMemberVaccination.family_member_id.in_(list(fm_map.keys())))
+                    .order_by(FamilyMemberVaccination.due_date)
+                )
+            )
+            if fm_map
+            else []
+        )
+
+        total = completed = overdue = due_soon = upcoming = 0
+        for v in vac_rows:
+            total += 1
+            if v.administered_date is not None:
+                completed += 1
+                st = "COMPLETED"
+            elif v.due_date < today:
+                overdue += 1
+                st = "OVERDUE"
+            elif v.due_date <= soon_cutoff:
+                due_soon += 1
+                st = "DUE_SOON"
+            else:
+                upcoming += 1
+                st = "UPCOMING"
+
+            child_name = fm_map.get(v.family_member_id, "Family Member")
+            if st in ("OVERDUE", "DUE_SOON", "UPCOMING"):
+                items.append(
+                    {
+                        "category": "VACCINATION",
+                        "title": f"{v.vaccine_name}" + (f" · {v.dose_label}" if v.dose_label else ""),
+                        "subtitle": child_name,
+                        "due_date": v.due_date,
+                        "status": st,
+                        "link": "/app/family",
+                    }
+                )
+
+        # 3. Pet vaccination expiry status
+        pet_rows = list(
+            await self.tenant.scalars(
+                select(Pet).where(
+                    Pet.flat_id.in_(flat_ids),
+                    Pet.is_active.is_(True),
+                    Pet.vaccination_expiry.is_not(None),
+                )
+            )
+        )
+        for p in pet_rows:
+            exp = p.vaccination_expiry
+            assert exp is not None
+            st = (
+                "OVERDUE"
+                if exp < today
+                else "DUE_SOON"
+                if exp <= soon_cutoff
+                else "UPCOMING"
+            )
+            items.append(
+                {
+                    "category": "PET_VACCINATION",
+                    "title": f"Pet Vaccine · {p.name}",
+                    "subtitle": f"{str(p.pet_type).title()} vaccination expiry",
+                    "due_date": exp,
+                    "status": st,
+                    "link": "/app/pets",
+                }
+            )
+
+        # Sort: OVERDUE first, then DUE_SOON, UPCOMING, COMPLETED; then by due_date
+        order = {"OVERDUE": 0, "DUE_SOON": 1, "UPCOMING": 2, "COMPLETED": 3}
+        items.sort(key=lambda x: (order.get(x["status"], 9), x["due_date"] or date.max))
+
+        return (
+            {
+                "infants_count": infants,
+                "total": total,
+                "completed": completed,
+                "overdue": overdue,
+                "due_soon": due_soon,
+                "upcoming": upcoming,
+            },
+            items[:12],
+        )
 
     async def _charge_breakdown(
         self, bills: list[MaintenanceBill]

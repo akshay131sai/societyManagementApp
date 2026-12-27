@@ -37,6 +37,7 @@ from app.database.manager import get_tenant_manager
 from app.models.central import Society, SocietyStatus
 from app.realtime.outbox import bind_society
 from app.services.community import AmenityService, NoticeService
+from app.services.notifications import NotificationService
 from app.services.operations import ComplaintService, ScheduleGenerator, VisitorService
 
 log = structlog.get_logger(__name__)
@@ -93,6 +94,11 @@ async def remind_upcoming_bookings(tenant: AsyncSession) -> int:
     return await AmenityService(tenant).send_reminders(within_hours=24)
 
 
+async def remind_vaccinations(tenant: AsyncSession) -> int:
+    """Send twice-daily vaccination reminders to flat admins for infants."""
+    return await NotificationService(tenant).send_vaccination_reminders()
+
+
 TENANT_JOBS: dict[str, TenantJob] = {
     "generate-scheduled-work": generate_scheduled_work,
     "close-stale-complaints": close_stale_complaints,
@@ -101,6 +107,8 @@ TENANT_JOBS: dict[str, TenantJob] = {
     "publish-due-notices": publish_due_notices,
     "complete-past-bookings": complete_past_bookings,
     "remind-upcoming-bookings": remind_upcoming_bookings,
+    "remind-vaccinations-morning": remind_vaccinations,
+    "remind-vaccinations-evening": remind_vaccinations,
 }
 """Everything that can be run per society, by name.
 

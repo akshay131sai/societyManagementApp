@@ -47,10 +47,13 @@ SCHEDULE: tuple[tuple[str, int, int], ...] = (
     ("publish-due-notices", 6, 0),
     ("generate-scheduled-work", 6, 15),
     ("close-stale-complaints", 6, 30),
+    # Morning & evening vaccination reminders for flat admins.
+    ("remind-vaccinations-morning", 9, 0),
     # Mid-morning, once people are at their desks and can act on it.
     ("escalate-overdue-complaints", 10, 0),
-    # Evening, for tomorrow's bookings.
+    # Evening, for tomorrow's bookings and evening vaccination reminder.
     ("remind-upcoming-bookings", 18, 0),
+    ("remind-vaccinations-evening", 18, 30),
 )
 
 _scheduler: AsyncIOScheduler | None = None

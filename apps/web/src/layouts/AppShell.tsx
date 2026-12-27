@@ -50,7 +50,17 @@ function SidebarContent({
   const logoUrl = useAppSelector((s) => s.theme.config.logoUrl);
 
   const title = principal?.is_super_admin ? "NestFlow" : (society?.name ?? "NestFlow");
-  const subtitle = principal?.is_super_admin ? "Platform" : society?.city;
+  const isFlatAdmin = Boolean(
+    principal &&
+      !principal.is_super_admin &&
+      !principal.permissions.includes("resident.manage") &&
+      (principal.flat_numbers?.length ?? 0) > 0,
+  );
+  const subtitle = principal?.is_super_admin
+    ? "Platform"
+    : isFlatAdmin
+      ? `Flat ${principal!.flat_numbers!.join(", ")}`
+      : society?.city;
 
   return (
     <div className="flex h-full flex-col border-r border-[var(--nf-border)] bg-[var(--nf-sidebar)]">
@@ -183,7 +193,12 @@ function UserMenu() {
           className="flex items-center gap-2 rounded-[var(--nf-radius-sm)] p-1 pr-2 transition-colors hover:bg-[var(--nf-primary-subtle)]"
           aria-label="Account menu"
         >
-          <NFAvatar name={principal.display_name} size={32} />
+          <NFAvatar
+            key={principal.avatar_url ?? "default"}
+            name={principal.display_name}
+            src={principal.avatar_url}
+            size={32}
+          />
           <span className="hidden text-left sm:block">
             <span className="block max-w-36 truncate text-[13px] font-medium text-[var(--nf-text)]">
               {principal.display_name}

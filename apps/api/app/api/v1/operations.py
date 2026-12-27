@@ -16,12 +16,15 @@ signature. The tenant is the session.
 
 import uuid
 from datetime import date
+from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
 
 from app.api.deps import TenantSession, require_any_permission, require_permission
 from app.auth.principal import Principal
+from app.core.config import get_settings
+from app.core.errors import ValidationError
 from app.core.permissions import Permission
 from app.models.tenant import Department, VisitorStatus
 from app.schemas.common import Envelope, Page, PageParams, ok
@@ -65,6 +68,7 @@ from app.services.operations import (
     VisitorService,
     WorkService,
 )
+from app.services.storage import StorageService
 
 router = APIRouter(tags=["operations"])
 
@@ -173,6 +177,67 @@ async def update_complaint(
             complaint_id, payload, principal, request_id=_rid(request)
         ),
         "Complaint updated.",
+    )
+
+
+@complaints.post(
+    "/{complaint_id}/photo",
+    response_model=Envelope[ComplaintRead],
+    summary="Upload a photo for a complaint",
+)
+async def upload_complaint_photo(
+    complaint_id: uuid.UUID,
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal,
+        Depends(
+            require_any_permission(
+                Permission.COMPLAINT_CREATE, Permission.COMPLAINT_MANAGE
+            )
+        ),
+    ],
+    request: Request,
+    file: UploadFile = File(...),
+) -> dict[str, Any]:
+    ext = Path(file.filename or "").suffix.lower() or ".jpg"
+    data = await file.read()
+    public_url = StorageService.save_image(
+        folder="complaints",
+        prefix=str(complaint_id),
+        data=data,
+        ext=ext,
+    )
+    return ok(
+        await ComplaintService(tenant).attach_photo(
+            complaint_id, public_url, principal, request_id=_rid(request)
+        ),
+        "Photo attached.",
+    )
+
+
+@complaints.delete(
+    "/{complaint_id}/photo",
+    response_model=Envelope[ComplaintRead],
+    summary="Delete the photo attached to a complaint",
+)
+async def delete_complaint_photo(
+    complaint_id: uuid.UUID,
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal,
+        Depends(
+            require_any_permission(
+                Permission.COMPLAINT_CREATE, Permission.COMPLAINT_MANAGE
+            )
+        ),
+    ],
+    request: Request,
+) -> dict[str, Any]:
+    return ok(
+        await ComplaintService(tenant).delete_photo(
+            complaint_id, principal, request_id=_rid(request)
+        ),
+        "Photo deleted.",
     )
 
 

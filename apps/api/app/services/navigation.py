@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.auth.principal import Principal
-from app.core.permissions import Permission
+from app.core.permissions import Permission, Role
 
 # (key, label, icon, path, required permission | None)
 _PLATFORM_NAV: list[tuple[str, str, str, str, str | None]] = [
@@ -150,6 +150,16 @@ A Society Admin who also owns a flat reaches their own household the same way
 any resident does, from the Residents screen for that flat.
 """
 
+_FLAT_ADMIN_ROLES: frozenset[Role] = frozenset({Role.FLAT_OWNER, Role.FLAT_CO_ADMIN})
+_FLAT_ADMIN_ONLY_KEYS: frozenset[str] = frozenset({"family"})
+"""Screens strictly restricted to flat admins (owners / co-admins).
+
+A custom admin role (e.g. created in Roles & Permissions with ``family.manage``
+but without ``resident.manage``) still leaves ``family.manage`` owner-scoped
+in ``is_owner_scoped()``, so checking ownership scope alone is not enough to
+keep "My Family" out of a non-resident admin's sidebar.
+"""
+
 
 def build_navigation(principal: Principal) -> list[dict[str, Any]]:
     source = _PLATFORM_NAV if principal.is_super_admin else _SOCIETY_NAV
@@ -171,6 +181,11 @@ def build_navigation(principal: Principal) -> list[dict[str, Any]]:
         household_permission = _HOUSEHOLD_KEYS.get(key)
         if household_permission is not None and not principal.is_scoped_to_own(
             household_permission
+        ):
+            continue
+
+        if key in _FLAT_ADMIN_ONLY_KEYS and not any(
+            principal.has_role(role) for role in _FLAT_ADMIN_ROLES
         ):
             continue
         items.append(

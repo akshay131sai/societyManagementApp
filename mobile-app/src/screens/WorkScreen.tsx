@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,9 +15,13 @@ import {
   View,
 } from "react-native";
 
-import { ApiError, api } from "../services/api";
+import {
+  ComplaintDetailModal,
+  formatComplaintPlace,
+} from "../components/ComplaintModals";
+import { ApiError, api, resolveMediaUrl } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
-import type { Page, Principal, WorkSummary, WorkTask } from "../types";
+import type { Complaint, Page, Principal, WorkSummary, WorkTask } from "../types";
 
 const STATUS_FILTERS = ["", "PENDING", "IN_PROGRESS", "COMPLETED", "VERIFIED", "CANCELLED"];
 const PAGE_SIZE = 20;
@@ -119,6 +124,14 @@ export function WorkScreen({
     principal.is_super_admin ||
     principal.permissions.includes(managePerm) ||
     principal.permissions.includes(`${department}.update`);
+  const canSeeComplaints =
+    department === "maintenance" &&
+    (principal.is_super_admin || principal.permissions.includes("complaint.read"));
+
+  const [section, setSection] = useState<"tasks" | "complaints">("tasks");
+  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [complaintsLoading, setComplaintsLoading] = useState(false);
+  const [selectedComplaint, setSelectedComplaint] = useState<Complaint | null>(null);
 
   const [items, setItems] = useState<WorkTask[]>([]);
   const [summary, setSummary] = useState<WorkSummary | null>(null);
@@ -195,10 +208,32 @@ export function WorkScreen({
     void loadSummary();
   }, [loadSummary]);
 
+  const loadComplaints = useCallback(async () => {
+    if (!canSeeComplaints) return;
+    setComplaintsLoading(true);
+    try {
+      const res = await api.get<Page<Complaint>>("/complaints", {
+        page: 1,
+        limit: 50,
+        q: debouncedQ || undefined,
+      });
+      setComplaints(res.items ?? []);
+    } catch {
+      /* non-fatal */
+    } finally {
+      setComplaintsLoading(false);
+    }
+  }, [canSeeComplaints, debouncedQ]);
+
+  useEffect(() => {
+    if (section === "complaints") void loadComplaints();
+  }, [section, loadComplaints]);
+
   const reloadAll = useCallback(() => {
     void fetchPage(1, "refresh");
     void loadSummary();
-  }, [fetchPage, loadSummary]);
+    if (canSeeComplaints) void loadComplaints();
+  }, [fetchPage, loadSummary, canSeeComplaints, loadComplaints]);
 
   const handleLoadMore = useCallback(() => {
     if (loading || loadingMore || refreshing || page >= pages) return;
@@ -339,7 +374,133 @@ export function WorkScreen({
 
   return (
     <View style={styles.root}>
-      {loading && items.length === 0 ? (
+      {canSeeComplaints ? (
+        <View style={styles.sectionToggleWrap}>
+          <Pressable
+            style={[styles.sectionTab, section === "tasks" && styles.sectionTabActive]}
+            onPress={() => setSection("tasks")}
+          >
+            <Text
+              style={[styles.sectionTabText, section === "tasks" && styles.sectionTabTextActive]}
+            >
+              Tasks ({total})
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.sectionTab, section === "complaints" && styles.sectionTabActive]}
+            onPress={() => setSection("complaints")}
+          >
+            <Text
+              style={[
+                styles.sectionTabText,
+                section === "complaints" && styles.sectionTabTextActive,
+              ]}
+            >
+              Resident Complaints ({complaints.length})
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {section === "complaints" && canSeeComplaints ? (
+        complaintsLoading && complaints.length === 0 ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={theme.primary} />
+          </View>
+        ) : (
+          <FlatList
+            data={complaints}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={complaintsLoading}
+                onRefresh={() => void loadComplaints()}
+                colors={[theme.primary]}
+                tintColor={theme.primary}
+              />
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyBox}>
+                <Ionicons name="chatbox-ellipses-outline" size={32} color={theme.textMuted} />
+                <Text style={styles.emptyTitle}>No complaints raised</Text>
+              </View>
+            }
+            renderItem={({ item }) => {
+              const thumbUri = resolveMediaUrl(item.photo_url);
+              const done = item.status === "RESOLVED" || item.status === "CLOSED";
+              return (
+                <Pressable style={styles.card} onPress={() => setSelectedComplaint(item)}>
+                  <View style={styles.cardTop}>
+                    {thumbUri ? (
+                      <Image
+                        source={{ uri: thumbUri }}
+                        style={styles.complaintThumb}
+                        resizeMode="cover"
+                      />
+                    ) : null}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: theme.primary }}>
+                        {item.ticket_number} · {formatComplaintPlace(item)}
+                      </Text>
+                      <Text style={styles.title} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                      {item.raised_by_name ? (
+                        <Text style={styles.subText}>Raised by {item.raised_by_name}</Text>
+                      ) : null}
+                    </View>
+                    <View
+                      style={[
+                        styles.badge,
+                        done
+                          ? styles.badgeOk
+                          : item.is_overdue
+                            ? styles.badgeDanger
+                            : styles.badgeWarn,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.badgeText,
+                          {
+                            color: done
+                              ? theme.success
+                              : item.is_overdue
+                                ? theme.danger
+                                : theme.warning,
+                          },
+                        ]}
+                      >
+                        {item.status.replaceAll("_", " ")}
+                      </Text>
+                    </View>
+                  </View>
+                  {item.description ? (
+                    <Text style={styles.desc} numberOfLines={3}>
+                      {item.description}
+                    </Text>
+                  ) : null}
+                  <View style={styles.metaGrid}>
+                    <Text style={styles.metaPill}>{item.category.replaceAll("_", " ")}</Text>
+                    <Text
+                      style={[styles.metaPill, item.priority === "URGENT" && styles.urgentPill]}
+                    >
+                      {item.priority}
+                    </Text>
+                    {item.raised_by_name ? (
+                      <Text style={styles.metaPill}>By {item.raised_by_name}</Text>
+                    ) : null}
+                    {(item.comment_count ?? 0) > 0 ? (
+                      <Text style={styles.metaPill}>💬 {item.comment_count}</Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            }}
+          />
+        )
+      ) : loading && items.length === 0 ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={theme.primary} />
         </View>
@@ -403,6 +564,11 @@ export function WorkScreen({
           styles={styles}
         />
       ) : null}
+      <ComplaintDetailModal
+        complaint={selectedComplaint}
+        onClose={() => setSelectedComplaint(null)}
+        onChanged={() => void loadComplaints()}
+      />
     </View>
   );
 }
@@ -530,6 +696,29 @@ function CreateTaskModal({
 const makeStyles = (theme: ResolvedTheme) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: theme.background },
+    sectionToggleWrap: {
+      flexDirection: "row",
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      paddingBottom: 2,
+    },
+    sectionTab: {
+      flex: 1,
+      alignItems: "center",
+      paddingVertical: 9,
+      borderRadius: 10,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    sectionTabActive: {
+      backgroundColor: theme.primary,
+      borderColor: theme.primary,
+    },
+    sectionTabText: { fontSize: 12, fontWeight: "700", color: theme.textMuted },
+    sectionTabTextActive: { color: theme.primaryForeground },
+    complaintThumb: { width: 52, height: 52, borderRadius: 8, backgroundColor: theme.surfaceAlt },
     center: {
       flex: 1,
       alignItems: "center",

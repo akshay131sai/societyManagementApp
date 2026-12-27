@@ -17,10 +17,11 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import date, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
@@ -38,6 +39,7 @@ from app.models.tenant import (
     Building,
     FamilyAccessLevel,
     FamilyMember,
+    FamilyMemberVaccination,
     Flat,
     Floor,
     OccupancyStatus,
@@ -995,7 +997,34 @@ class FamilyMemberService:
 
     async def list(self, resident_id: uuid.UUID, principal: Principal) -> list[dict[str, Any]]:
         await self._assert_visible(resident_id, principal)
-        return [_family_dict(m) for m in await self.repo.list_for_resident(resident_id)]
+        members = await self.repo.list_for_resident(resident_id)
+        if not members:
+            return []
+        today = date.today()
+        ids = [m.id for m in members]
+        rows = list(
+            await self.tenant.scalars(
+                select(FamilyMemberVaccination)
+                .where(FamilyMemberVaccination.family_member_id.in_(ids))
+                .order_by(FamilyMemberVaccination.due_date)
+            )
+        )
+        by_member: dict[uuid.UUID, list[FamilyMemberVaccination]] = {}
+        for row in rows:
+            by_member.setdefault(row.family_member_id, []).append(row)
+        result: list[dict[str, Any]] = []
+        for m in members:
+            data = _family_dict(m)
+            infant = _is_under_five(m.date_of_birth, today)
+            data["is_infant"] = infant
+            if infant or by_member.get(m.id):
+                data["vaccination_summary"] = _vaccination_summary(
+                    by_member.get(m.id, []), today
+                )
+            else:
+                data["vaccination_summary"] = None
+            result.append(data)
+        return result
 
     async def create(
         self, payload: FamilyMemberCreate, principal: Principal, *, request_id: str | None = None
@@ -1402,6 +1431,229 @@ def _resident_dict(r: Resident) -> dict[str, Any]:
     }
 
 
+def _is_under_five(dob: date | None, today: date | None = None) -> bool:
+    if dob is None:
+        return False
+    ref = today or date.today()
+    if dob > ref:
+        return False
+    try:
+        fifth_birthday = dob.replace(year=dob.year + 5)
+    except ValueError:  # Feb 29 leap year
+        fifth_birthday = dob.replace(year=dob.year + 5, month=2, day=28)
+    return ref < fifth_birthday
+
+
+def _vaccination_status(v: FamilyMemberVaccination, today: date) -> str:
+    if v.administered_date is not None:
+        return "COMPLETED"
+    if v.due_date < today:
+        return "OVERDUE"
+    if v.due_date <= today + timedelta(days=30):
+        return "DUE_SOON"
+    return "UPCOMING"
+
+
+def _vaccination_dict(v: FamilyMemberVaccination, today: date) -> dict[str, Any]:
+    return {
+        "id": v.id,
+        "family_member_id": v.family_member_id,
+        "vaccine_name": v.vaccine_name,
+        "dose_label": v.dose_label,
+        "due_date": v.due_date,
+        "administered_date": v.administered_date,
+        "status": _vaccination_status(v, today),
+        "provider_name": v.provider_name,
+        "batch_number": v.batch_number,
+        "notes": v.notes,
+        "source": v.source,
+    }
+
+
+def _vaccination_summary(
+    rows: list[FamilyMemberVaccination], today: date
+) -> dict[str, Any]:
+    completed = overdue = due_soon = upcoming = 0
+    next_due: FamilyMemberVaccination | None = None
+    for row in rows:
+        st = _vaccination_status(row, today)
+        if st == "COMPLETED":
+            completed += 1
+        else:
+            if st == "OVERDUE":
+                overdue += 1
+            elif st == "DUE_SOON":
+                due_soon += 1
+            else:
+                upcoming += 1
+            if next_due is None or row.due_date < next_due.due_date:
+                next_due = row
+    return {
+        "total": len(rows),
+        "completed": completed,
+        "overdue": overdue,
+        "due_soon": due_soon,
+        "upcoming": upcoming,
+        "next_due_name": next_due.vaccine_name if next_due else None,
+        "next_due_date": next_due.due_date if next_due else None,
+    }
+
+
+# Standard India UIP (Universal Immunization Programme) schedule, birth to 5 yrs.
+_INDIA_INFANT_SCHEDULE: tuple[tuple[str, str, int], ...] = (
+    ("BCG", "At Birth", 0),
+    ("Hepatitis B (Birth Dose)", "At Birth", 0),
+    ("OPV-0", "At Birth", 0),
+    ("Pentavalent-1 (DPT+HepB+Hib)", "6 Weeks", 42),
+    ("OPV-1 / fIPV-1", "6 Weeks", 42),
+    ("Rotavirus-1", "6 Weeks", 42),
+    ("PCV-1", "6 Weeks", 42),
+    ("Pentavalent-2", "10 Weeks", 70),
+    ("OPV-2", "10 Weeks", 70),
+    ("Rotavirus-2", "10 Weeks", 70),
+    ("Pentavalent-3", "14 Weeks", 98),
+    ("OPV-3 / fIPV-2", "14 Weeks", 98),
+    ("Rotavirus-3", "14 Weeks", 98),
+    ("PCV-2", "14 Weeks", 98),
+    ("MR / MMR-1", "9 Months", 274),
+    ("PCV Booster", "9 Months", 274),
+    ("Vitamin A (1st Dose)", "9 Months", 274),
+    ("MR / MMR-2", "16–24 Months", 487),
+    ("DPT Booster-1", "16–24 Months", 487),
+    ("OPV Booster", "16–24 Months", 487),
+    ("DPT Booster-2", "5 Years", 1825),
+)
+
+
+class VaccinationService:
+    """Manual vaccination tracking for infants (< 5 yrs) on a family roster."""
+
+    def __init__(self, tenant: AsyncSession) -> None:
+        self.tenant = tenant
+        self.family_service = FamilyMemberService(tenant)
+
+    async def _get_member(self, member_id: uuid.UUID) -> FamilyMember:
+        member = await self.family_service.repo.get(member_id)
+        if member is None:
+            raise NotFoundError("Family member")
+        return member
+
+    async def list_for_member(
+        self, member_id: uuid.UUID, principal: Principal
+    ) -> dict[str, Any]:
+        member = await self._get_member(member_id)
+        await self.family_service._assert_visible(member.resident_id, principal)
+        today = date.today()
+        rows = list(
+            await self.tenant.scalars(
+                select(FamilyMemberVaccination)
+                .where(FamilyMemberVaccination.family_member_id == member.id)
+                .order_by(FamilyMemberVaccination.due_date, FamilyMemberVaccination.vaccine_name)
+            )
+        )
+        return {
+            "member_id": member.id,
+            "full_name": member.full_name,
+            "date_of_birth": member.date_of_birth,
+            "is_infant": _is_under_five(member.date_of_birth, today),
+            "summary": _vaccination_summary(rows, today),
+            "items": [_vaccination_dict(r, today) for r in rows],
+        }
+
+    async def create(
+        self,
+        member_id: uuid.UUID,
+        payload: Any,
+        principal: Principal,
+    ) -> dict[str, Any]:
+        member = await self._get_member(member_id)
+        await self.family_service._assert_can_manage(member.resident_id, principal)
+        record = FamilyMemberVaccination(
+            family_member_id=member.id,
+            vaccine_name=payload.vaccine_name.strip(),
+            dose_label=payload.dose_label.strip() if payload.dose_label else None,
+            due_date=payload.due_date,
+            administered_date=payload.administered_date,
+            provider_name=payload.provider_name.strip() if payload.provider_name else None,
+            batch_number=payload.batch_number.strip() if payload.batch_number else None,
+            notes=payload.notes.strip() if payload.notes else None,
+            source="MANUAL",
+        )
+        self.tenant.add(record)
+        await self.tenant.flush()
+        await self.tenant.refresh(record)
+        return _vaccination_dict(record, date.today())
+
+    async def update(
+        self,
+        member_id: uuid.UUID,
+        vaccination_id: uuid.UUID,
+        payload: Any,
+        principal: Principal,
+    ) -> dict[str, Any]:
+        member = await self._get_member(member_id)
+        await self.family_service._assert_can_manage(member.resident_id, principal)
+        record = await self.tenant.get(FamilyMemberVaccination, vaccination_id)
+        if record is None or record.family_member_id != member.id:
+            raise NotFoundError("Vaccination record")
+        values = payload.model_dump(exclude_unset=True)
+        for field, value in values.items():
+            if isinstance(value, str):
+                value = value.strip() or None if field != "vaccine_name" else value.strip()
+            setattr(record, field, value)
+        await self.tenant.flush()
+        await self.tenant.refresh(record)
+        return _vaccination_dict(record, date.today())
+
+    async def delete(
+        self,
+        member_id: uuid.UUID,
+        vaccination_id: uuid.UUID,
+        principal: Principal,
+    ) -> None:
+        member = await self._get_member(member_id)
+        await self.family_service._assert_can_manage(member.resident_id, principal)
+        record = await self.tenant.get(FamilyMemberVaccination, vaccination_id)
+        if record is None or record.family_member_id != member.id:
+            raise NotFoundError("Vaccination record")
+        await self.tenant.delete(record)
+        await self.tenant.flush()
+
+    async def seed_standard_schedule(
+        self,
+        member_id: uuid.UUID,
+        principal: Principal,
+    ) -> dict[str, Any]:
+        member = await self._get_member(member_id)
+        await self.family_service._assert_can_manage(member.resident_id, principal)
+        if member.date_of_birth is None:
+            raise ValidationError(
+                "Add the child's date of birth first to generate a vaccination schedule."
+            )
+        existing = list(
+            await self.tenant.scalars(
+                select(FamilyMemberVaccination.vaccine_name).where(
+                    FamilyMemberVaccination.family_member_id == member.id
+                )
+            )
+        )
+        existing_lower = {name.lower() for name in existing}
+        for name, dose_label, offset_days in _INDIA_INFANT_SCHEDULE:
+            if name.lower() in existing_lower:
+                continue
+            self.tenant.add(
+                FamilyMemberVaccination(
+                    family_member_id=member.id,
+                    vaccine_name=name,
+                    dose_label=dose_label,
+                    due_date=member.date_of_birth + timedelta(days=offset_days),
+                    source="MANUAL",
+                )
+            )
+        await self.tenant.flush()
+        return await self.list_for_member(member_id, principal)
+
+
 def _family_dict(m: FamilyMember) -> dict[str, Any]:
     return {
         "id": m.id,
@@ -1416,6 +1668,7 @@ def _family_dict(m: FamilyMember) -> dict[str, Any]:
         # The client renders an invite button or a revoke button off this, and
         # should not have to know that user_id is the real signal.
         "has_login": m.user_id is not None,
+        "is_infant": _is_under_five(m.date_of_birth),
         # Not in FamilyMemberRead, so it never reaches a client. The router
         # needs it to write the matching central platform_users row.
         "user_id": m.user_id,

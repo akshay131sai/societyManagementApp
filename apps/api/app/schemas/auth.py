@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.central import SocietyStatus, SubscriptionStatus
 from app.schemas.theme import ThemeRead
@@ -27,6 +27,30 @@ class PrincipalRead(BaseModel):
     roles: list[str]
     permissions: list[str]
     flat_ids: list[uuid.UUID] = []
+    flat_numbers: list[str] = []
+    phone: str | None = None
+    avatar_url: str | None = None
+    banner_url: str | None = None
+    bio: str | None = None
+    interests: list[str] = []
+
+
+class ProfileRead(BaseModel):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    phone: str | None = None
+    avatar_url: str | None = None
+    banner_url: str | None = None
+    bio: str | None = None
+    interests: list[str] = []
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=2, max_length=150)
+    phone: str | None = Field(default=None, max_length=15)
+    bio: str | None = Field(default=None, max_length=1000)
+    interests: list[str] | None = Field(default=None, max_length=20)
 
 
 class SocietyContext(BaseModel):

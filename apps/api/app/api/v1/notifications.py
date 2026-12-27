@@ -23,6 +23,7 @@ from typing import Annotated, Any
 
 import structlog
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 
 from app.api.deps import TenantSession, require_permission
 from app.auth.principal import Principal
@@ -126,6 +127,118 @@ async def mark_all_read(
 ) -> dict[str, Any]:
     result = await NotificationService(tenant).mark_all_read(principal)
     return ok(result, f"{result['marked']} notification(s) marked read.")
+
+
+class PushTokenRegisterRequest(BaseModel):
+    token: str = Field(min_length=5, max_length=255)
+    platform: str = Field(default="unknown", max_length=20)
+    device_name: str | None = Field(default=None, max_length=120)
+
+
+class PushTokenDeleteRequest(BaseModel):
+    token: str = Field(min_length=5, max_length=255)
+
+
+class BroadcastRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=200)
+    body: str = Field(min_length=1, max_length=1000)
+    link: str | None = Field(default="/app/notices", max_length=500)
+
+
+@router.post(
+    "/notifications/push-tokens",
+    response_model=Envelope[dict[str, Any]],
+    summary="Register an Expo mobile push token for the signed-in user",
+)
+async def register_push_token(
+    payload: PushTokenRegisterRequest,
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.NOTIFICATION_READ))
+    ],
+) -> dict[str, Any]:
+    result = await NotificationService(tenant).register_push_token(
+        principal,
+        token=payload.token,
+        platform=payload.platform,
+        device_name=payload.device_name,
+    )
+    return ok(result, "Push token registered.")
+
+
+@router.delete(
+    "/notifications/push-tokens",
+    response_model=Envelope[dict[str, bool]],
+    summary="Deactivate a push token on sign-out",
+)
+async def delete_push_token(
+    payload: PushTokenDeleteRequest,
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.NOTIFICATION_READ))
+    ],
+) -> dict[str, Any]:
+    removed = await NotificationService(tenant).unregister_push_token(
+        payload.token, principal
+    )
+    return ok({"removed": removed})
+
+
+@router.post(
+    "/notifications/broadcast",
+    response_model=Envelope[dict[str, int]],
+    summary="Broadcast a push + in-app announcement to everyone in the society",
+)
+async def broadcast_notification(
+    payload: BroadcastRequest,
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.NOTIFICATION_SEND))
+    ],
+) -> dict[str, Any]:
+    count = await NotificationService(tenant).broadcast_with_inbox(
+        title=payload.title.strip(),
+        body=payload.body.strip(),
+        link=payload.link,
+        exclude=principal.tenant_user_id,
+    )
+    return ok({"recipients": count}, f"Broadcast sent to {count} member(s).")
+
+
+@router.post(
+    "/notifications/run-vaccination-reminders",
+    response_model=Envelope[dict[str, int]],
+    summary="Trigger infant vaccination reminder push notifications now",
+)
+async def run_vaccination_reminders(
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.NOTIFICATION_SEND))
+    ],
+) -> dict[str, Any]:
+    count = await NotificationService(tenant).send_vaccination_reminders()
+    return ok({"recipients": count}, f"Sent vaccination reminders to {count} flat admin(s).")
+
+
+@router.post(
+    "/notifications/test-push",
+    response_model=Envelope[dict[str, int]],
+    summary="Send a test notification to the signed-in user (desktop + mobile)",
+)
+async def test_push_notification(
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal, Depends(require_permission(Permission.NOTIFICATION_READ))
+    ],
+) -> dict[str, Any]:
+    count = await NotificationService(tenant).notify(
+        [principal.tenant_user_id],
+        category="system.test",
+        title="NestFlow Test Notification",
+        body="Push notifications are enabled and working on your device!",
+        link="/app/dashboard",
+    )
+    return ok({"recipients": count}, "Test notification sent.")
 
 
 @router.get(

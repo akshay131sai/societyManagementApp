@@ -324,3 +324,35 @@ class FamilyMember(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
 
     def __repr__(self) -> str:
         return f"<FamilyMember {self.full_name}>"
+
+
+class FamilyMemberVaccination(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
+    """Vaccination record for a family member (especially infants under 5 years).
+
+    ``source`` defaults to ``"MANUAL"`` so future government immunization API
+    syncs (e.g. U-WIN / ABDM) can share this table without schema drift.
+    """
+
+    __tablename__ = "family_member_vaccinations"
+
+    family_member_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("family_members.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    vaccine_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    dose_label: Mapped[str | None] = mapped_column(String(60))
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    administered_date: Mapped[date | None] = mapped_column(Date)
+    provider_name: Mapped[str | None] = mapped_column(String(120))
+    batch_number: Mapped[str | None] = mapped_column(String(60))
+    notes: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(30), nullable=False, server_default="MANUAL")
+
+    __table_args__ = (
+        Index("ix_fm_vaccinations_member", "family_member_id"),
+        Index("ix_fm_vaccinations_due", "due_date"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<FamilyMemberVaccination {self.vaccine_name}>"
