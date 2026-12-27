@@ -17,6 +17,7 @@ import {
 import {
   ComplaintDetailModal,
   RaiseComplaintModal,
+  displayComplaintStatusLabel,
   formatComplaintPlace,
 } from "../components/ComplaintModals";
 import { api, ApiError, resolveMediaUrl } from "../services/api";
@@ -652,7 +653,7 @@ export function FamilyScreen() {
                             },
                           ]}
                         >
-                          {c.status.replaceAll("_", " ")}
+                          {displayComplaintStatusLabel(c)}
                         </Text>
                       </View>
                     </Pressable>

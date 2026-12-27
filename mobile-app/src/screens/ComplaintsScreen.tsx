@@ -16,6 +16,7 @@ import {
 import {
   ComplaintDetailModal,
   RaiseComplaintModal,
+  displayComplaintStatusLabel,
   formatComplaintPlace,
 } from "../components/ComplaintModals";
 import { ApiError, api, resolveMediaUrl } from "../services/api";
@@ -67,7 +68,7 @@ const ComplaintCard = memo(function ComplaintCard({
               },
             ]}
           >
-            {item.status.replaceAll("_", " ")}
+            {displayComplaintStatusLabel(item)}
           </Text>
         </View>
       </View>
@@ -85,6 +86,19 @@ const ComplaintCard = memo(function ComplaintCard({
         </Text>
         {item.raised_by_name ? (
           <Text style={styles.metaPill}>Raised by {item.raised_by_name}</Text>
+        ) : null}
+        {item.status !== "RESOLVED" &&
+        item.status !== "CLOSED" &&
+        item.work_status === "PENDING_APPROVAL" ? (
+          <Text style={[styles.metaPill, { backgroundColor: theme.infoSubtle, color: theme.info, fontWeight: "700" }]}>
+            Pending Admin Approval
+          </Text>
+        ) : item.status !== "RESOLVED" &&
+          item.status !== "CLOSED" &&
+          item.work_status === "IN_PROGRESS" ? (
+          <Text style={[styles.metaPill, { backgroundColor: theme.infoSubtle, color: theme.info, fontWeight: "700" }]}>
+            Work Started
+          </Text>
         ) : null}
         {item.location ? <Text style={styles.metaPill}>{item.location}</Text> : null}
         {item.assignee_name ? (
@@ -346,6 +360,7 @@ export function ComplaintsScreen({ principal }: { principal: Principal }) {
 
       <ComplaintDetailModal
         complaint={selected}
+        canAssign={canManage}
         onClose={() => setSelected(null)}
         onChanged={reloadAll}
       />

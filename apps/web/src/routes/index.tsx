@@ -84,6 +84,9 @@ const PetsPage = React.lazy(() => import("@/features/utilities/PetsPage"));
 
 /* --- Operations and community (Phase 5) ----------------------------------- */
 const ComplaintsPage = React.lazy(() => import("@/features/operations/ComplaintsPage"));
+const MaintenanceStaffPage = React.lazy(
+  () => import("@/features/operations/MaintenanceStaffPage"),
+);
 const WorkPage = React.lazy(() => import("@/features/operations/WorkPage"));
 const SecurityPage = React.lazy(() => import("@/features/security/SecurityPage"));
 const VisitorsPage = React.lazy(() => import("@/features/security/VisitorsPage"));
@@ -327,6 +330,14 @@ export default function AppRoutes() {
                 element={
                   <RequirePermission permission="maintenance.read">
                     <WorkPage department="MAINTENANCE" />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="staff"
+                element={
+                  <RequirePermission permission="maintenance.manage">
+                    <MaintenanceStaffPage />
                   </RequirePermission>
                 }
               />

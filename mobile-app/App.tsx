@@ -39,6 +39,7 @@ import { DashboardScreen, type TabKey } from "./src/screens/DashboardScreen";
 import { FamilyScreen } from "./src/screens/FamilyScreen";
 import { FlatsScreen } from "./src/screens/FlatsScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
+import { MaintenanceStaffScreen } from "./src/screens/MaintenanceStaffScreen";
 import { NoticesScreen } from "./src/screens/NoticesScreen";
 import { ParkingScreen } from "./src/screens/ParkingScreen";
 import { PaymentsScreen } from "./src/screens/PaymentsScreen";
@@ -131,6 +132,8 @@ function iconForNavKey(key: string): keyof typeof Ionicons.glyphMap {
       return "chatbox-ellipses-outline";
     case "maintenance":
       return "construct-outline";
+    case "staff":
+      return "people-outline";
     case "housekeeping":
       return "sparkles-outline";
     case "security":
@@ -547,6 +550,9 @@ function AuthenticatedDrawer({
               }
               if (item.key === "maintenance") {
                 return <WorkScreen department="maintenance" principal={me.principal} />;
+              }
+              if (item.key === "staff") {
+                return <MaintenanceStaffScreen principal={me.principal} />;
               }
               if (item.key === "housekeeping") {
                 return <WorkScreen department="housekeeping" principal={me.principal} />;

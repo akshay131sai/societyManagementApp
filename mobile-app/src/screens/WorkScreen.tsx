@@ -17,6 +17,7 @@ import {
 
 import {
   ComplaintDetailModal,
+  displayComplaintStatusLabel,
   formatComplaintPlace,
 } from "../components/ComplaintModals";
 import { ApiError, api, resolveMediaUrl } from "../services/api";
@@ -472,7 +473,7 @@ export function WorkScreen({
                           },
                         ]}
                       >
-                        {item.status.replaceAll("_", " ")}
+                        {displayComplaintStatusLabel(item)}
                       </Text>
                     </View>
                   </View>
@@ -490,6 +491,19 @@ export function WorkScreen({
                     </Text>
                     {item.raised_by_name ? (
                       <Text style={styles.metaPill}>By {item.raised_by_name}</Text>
+                    ) : null}
+                    {item.status !== "RESOLVED" &&
+                    item.status !== "CLOSED" &&
+                    item.work_status === "PENDING_APPROVAL" ? (
+                      <Text style={[styles.metaPill, { backgroundColor: theme.infoSubtle, color: theme.info, fontWeight: "700" }]}>
+                        Pending Admin Approval
+                      </Text>
+                    ) : item.status !== "RESOLVED" &&
+                      item.status !== "CLOSED" &&
+                      item.work_status === "IN_PROGRESS" ? (
+                      <Text style={[styles.metaPill, { backgroundColor: theme.infoSubtle, color: theme.info, fontWeight: "700" }]}>
+                        Work Started
+                      </Text>
                     ) : null}
                     {(item.comment_count ?? 0) > 0 ? (
                       <Text style={styles.metaPill}>💬 {item.comment_count}</Text>
@@ -566,6 +580,9 @@ export function WorkScreen({
       ) : null}
       <ComplaintDetailModal
         complaint={selectedComplaint}
+        canAssign={
+          principal.is_super_admin || principal.permissions.includes("complaint.manage")
+        }
         onClose={() => setSelectedComplaint(null)}
         onChanged={() => void loadComplaints()}
       />
@@ -592,6 +609,8 @@ function CreateTaskModal({
   const [area, setArea] = useState("");
   const [description, setDescription] = useState("");
   const [dueOn, setDueOn] = useState(new Date().toISOString().slice(0, 10));
+  const [assignedTo, setAssignedTo] = useState<string | null>(null);
+  const [staff, setStaff] = useState<{ id: string; full_name: string; roles: string[] }[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -601,8 +620,20 @@ function CreateTaskModal({
     setArea("");
     setDescription("");
     setDueOn(new Date().toISOString().slice(0, 10));
+    setAssignedTo(null);
     setError(null);
-  }, [visible]);
+    if (department === "maintenance") {
+      api
+        .get<{ items: { id: string; full_name: string; roles: string[] }[] }>(
+          "/maintenance/staff",
+          { limit: 100 },
+        )
+        .then((res) => setStaff(res.items ?? []))
+        .catch(() => undefined);
+    } else {
+      setStaff([]);
+    }
+  }, [visible, department]);
 
   const save = async () => {
     if (!title.trim()) {
@@ -618,6 +649,7 @@ function CreateTaskModal({
         description: description.trim() || null,
         due_on: dueOn.trim() || new Date().toISOString().slice(0, 10),
         priority: "MEDIUM",
+        assigned_to: assignedTo,
       });
       onSaved();
     } catch (e) {
@@ -666,6 +698,40 @@ function CreateTaskModal({
             placeholder="2026-12-30"
             placeholderTextColor={theme.textMuted}
           />
+          {department === "maintenance" && staff.length > 0 ? (
+            <>
+              <Text style={styles.inputLabel}>Assign to Maintenance</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 6, paddingVertical: 4 }}
+              >
+                <Pressable
+                  style={[styles.chip, !assignedTo && styles.chipSelected]}
+                  onPress={() => setAssignedTo(null)}
+                >
+                  <Text style={[styles.chipText, !assignedTo && styles.chipTextSelected]}>
+                    Unassigned
+                  </Text>
+                </Pressable>
+                {staff.map((m) => {
+                  const active = assignedTo === m.id;
+                  const shortRole = m.roles.includes("MAINTENANCE_ADMIN") ? "Admin" : "Staff";
+                  return (
+                    <Pressable
+                      key={m.id}
+                      style={[styles.chip, active && styles.chipSelected]}
+                      onPress={() => setAssignedTo(m.id)}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextSelected]}>
+                        {m.full_name} ({shortRole})
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </>
+          ) : null}
           <Text style={styles.inputLabel}>Description</Text>
           <TextInput
             style={[styles.textInput, { height: 72, textAlignVertical: "top", paddingTop: 10 }]}

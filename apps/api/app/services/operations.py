@@ -77,6 +77,8 @@ from app.schemas.operations import (
     ComplaintRating,
     ComplaintTransition,
     ComplaintUpdate,
+    ComplaintWorkAction,
+    ComplaintWorkReview,
     IncidentCreate,
     IncidentUpdate,
     VisitorCheckIn,
@@ -301,6 +303,10 @@ def _complaint_dict(c: Complaint, *, comment_count: int = 0) -> dict[str, Any]:
         "resolved_at": c.resolved_at,
         "closed_at": c.closed_at,
         "resolution_notes": c.resolution_notes,
+        "work_status": c.work_status,
+        "work_notes": c.work_notes,
+        "work_started_at": c.work_started_at,
+        "work_completed_at": c.work_completed_at,
         "reopen_count": c.reopen_count,
         "rating": c.rating,
         "rating_comment": c.rating_comment,
@@ -414,6 +420,20 @@ class ComplaintService:
         data["comments"] = comments
         data["allowed_transitions"] = sorted(
             self._allowed(complaint, principal), key=lambda s: s.value
+        )
+        is_open = complaint.status in OPEN_COMPLAINT_STATUSES
+        is_worker = principal.has(Permission.MAINTENANCE_TASK_PROGRESS) or self._can_manage(
+            principal
+        )
+        is_admin = self._can_manage(principal)
+        data["can_start_work"] = bool(
+            is_open and is_worker and complaint.work_status in (None, "")
+        )
+        data["can_complete_work"] = bool(
+            is_open and is_worker and complaint.work_status == "IN_PROGRESS"
+        )
+        data["can_review_work"] = bool(
+            is_open and is_admin and complaint.work_status == "PENDING_APPROVAL"
         )
         return data
 
@@ -623,6 +643,184 @@ class ComplaintService:
             changes={"after": {"photo_url": None}},
             request_id=request_id,
         )
+        return _complaint_dict(complaint)
+
+    async def work_action(
+        self,
+        complaint_id: uuid.UUID,
+        payload: ComplaintWorkAction,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Maintenance staff starts or completes work (pending admin approval).
+
+        Crucially, ``complaint.status`` is NOT marked ``RESOLVED`` here — it
+        stays pending until a Maintenance Admin approves & closes the work.
+        """
+        complaint = await self._load(complaint_id, principal)
+        if complaint.status not in OPEN_COMPLAINT_STATUSES:
+            raise ConflictError(
+                f"Cannot update work on a ticket that is {complaint.status.value}."
+            )
+
+        now = _now()
+        actor_name = principal.display_name or principal.email
+
+        if payload.action == "START":
+            if complaint.work_status == "PENDING_APPROVAL":
+                raise ConflictError("Work is already completed and awaiting admin approval.")
+            complaint.work_status = "IN_PROGRESS"
+            if complaint.work_started_at is None:
+                complaint.work_started_at = now
+            if complaint.assigned_to is None and principal.tenant_user_id is not None:
+                complaint.assigned_to = principal.tenant_user_id
+            if complaint.acknowledged_at is None:
+                complaint.acknowledged_at = now
+            await self.tenant.flush()
+            note = (
+                f"Work started by {actor_name}."
+                + (f" Note: {payload.note.strip()}" if payload.note and payload.note.strip() else "")
+            )
+            await self._timeline(complaint, note, principal, system=True)
+            await self.notifications.notify(
+                await self.recipients.users_with_permission(Permission.COMPLAINT_MANAGE),
+                category=Category.COMPLAINT_UPDATED,
+                title=f"Work started: {complaint.ticket_number}",
+                body=f"{actor_name} started work on {complaint.title}",
+                link=f"/app/complaints/{complaint.id}",
+                payload={"complaint_id": str(complaint.id)},
+                exclude=principal.tenant_user_id,
+            )
+        else:  # COMPLETE
+            if complaint.work_status != "IN_PROGRESS":
+                raise ConflictError("Start the work before marking it completed.")
+            complaint.work_status = "PENDING_APPROVAL"
+            complaint.work_completed_at = now
+            complaint.work_notes = payload.note.strip() if payload.note and payload.note.strip() else None
+            await self.tenant.flush()
+            note = (
+                f"Work completed by {actor_name} — sent for Maintenance Admin approval."
+                + (f" Note: {complaint.work_notes}" if complaint.work_notes else "")
+            )
+            await self._timeline(complaint, note, principal, system=True)
+            await self.notifications.notify(
+                await self.recipients.users_with_permission(Permission.COMPLAINT_MANAGE),
+                category=Category.COMPLAINT_UPDATED,
+                title=f"Approval needed: {complaint.ticket_number}",
+                body=f"{actor_name} completed work on {complaint.title}. Please review and close.",
+                link=f"/app/complaints/{complaint.id}",
+                payload={"complaint_id": str(complaint.id)},
+                exclude=principal.tenant_user_id,
+            )
+
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.COMPLAINT_UPDATED,
+            principal=principal,
+            target_type="complaints",
+            target_id=complaint.id,
+            changes={"after": {"work_status": complaint.work_status}},
+            request_id=request_id,
+        )
+        await self.tenant.refresh(complaint)
+        return _complaint_dict(complaint)
+
+    async def review_work(
+        self,
+        complaint_id: uuid.UUID,
+        payload: ComplaintWorkReview,
+        principal: Principal,
+        *,
+        request_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Maintenance Admin reviews completed work and resolves or sends it back."""
+        complaint = await self._load(complaint_id, principal)
+        if complaint.status not in OPEN_COMPLAINT_STATUSES:
+            raise ConflictError(
+                f"Cannot review work on a ticket that is {complaint.status.value}."
+            )
+        if complaint.work_status != "PENDING_APPROVAL":
+            raise ConflictError("This ticket is not awaiting admin approval.")
+
+        now = _now()
+        actor_name = principal.display_name or principal.email
+        previous = complaint.status
+        clean_note = payload.note.strip() if payload.note and payload.note.strip() else None
+
+        if payload.decision == "APPROVE":
+            complaint.work_status = "APPROVED"
+            complaint.status = ComplaintStatus.RESOLVED
+            complaint.resolved_at = now
+            complaint.resolution_notes = (
+                clean_note
+                or complaint.work_notes
+                or "Work reviewed and approved by admin."
+            )
+            await self.tenant.flush()
+            await self._timeline(
+                complaint,
+                f"Work approved and closed by {actor_name} — ticket is now Resolved."
+                + (f" Note: {clean_note}" if clean_note else ""),
+                principal,
+                system=True,
+            )
+            # Notify flat admin, family members, raiser, society admins, and assigned staff.
+            audience = await self.recipients.users_for_flat(complaint.flat_id)
+            if complaint.raised_by is not None and complaint.raised_by not in audience:
+                audience.append(complaint.raised_by)
+            if complaint.assigned_to is not None and complaint.assigned_to not in audience:
+                audience.append(complaint.assigned_to)
+            for uid in await self.recipients.users_with_permission(Permission.COMPLAINT_MANAGE):
+                if uid not in audience:
+                    audience.append(uid)
+            await self.notifications.notify(
+                audience,
+                category=Category.COMPLAINT_RESOLVED,
+                title=f"Resolved: {complaint.ticket_number}",
+                body=f"{complaint.title} — verified and closed by {actor_name}.",
+                link=f"/app/complaints/{complaint.id}",
+                payload={"complaint_id": str(complaint.id)},
+                exclude=principal.tenant_user_id,
+            )
+        else:  # REJECT
+            complaint.work_status = "IN_PROGRESS"
+            complaint.work_completed_at = None
+            await self.tenant.flush()
+            await self._timeline(
+                complaint,
+                f"Work sent back by {actor_name}."
+                + (f" Reason: {clean_note}" if clean_note else ""),
+                principal,
+                system=True,
+            )
+            if complaint.assigned_to is not None:
+                await self.notifications.notify(
+                    [complaint.assigned_to],
+                    category=Category.COMPLAINT_UPDATED,
+                    title=f"Work sent back: {complaint.ticket_number}",
+                    body=clean_note or "Please review and complete the work again.",
+                    link=f"/app/complaints/{complaint.id}",
+                    payload={"complaint_id": str(complaint.id)},
+                    exclude=principal.tenant_user_id,
+                )
+
+        await AuditService.tenant(
+            self.tenant,
+            action=AuditAction.COMPLAINT_TRANSITIONED,
+            principal=principal,
+            target_type="complaints",
+            target_id=complaint.id,
+            changes={
+                "before": {"status": previous.value, "work_status": "PENDING_APPROVAL"},
+                "after": {
+                    "status": complaint.status.value,
+                    "work_status": complaint.work_status,
+                },
+            },
+            request_id=request_id,
+        )
+        await self.tenant.refresh(complaint)
         return _complaint_dict(complaint)
 
     async def assign(

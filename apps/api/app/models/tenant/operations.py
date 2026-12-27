@@ -138,6 +138,14 @@ class Complaint(UUIDPrimaryKeyMixin, TimestampMixin, TenantBase):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolution_notes: Mapped[str | None] = mapped_column(Text)
 
+    # Two-step maintenance approval: staff moves work_status IN_PROGRESS ->
+    # PENDING_APPROVAL while complaint.status stays pending; only admin review
+    # (APPROVE) marks the ticket RESOLVED everywhere.
+    work_status: Mapped[str | None] = mapped_column(String(30))
+    work_notes: Mapped[str | None] = mapped_column(Text)
+    work_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    work_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     reopen_count: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default="0"
     )

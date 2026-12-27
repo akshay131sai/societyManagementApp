@@ -37,7 +37,11 @@ import {
   NFStatusBadge,
 } from "@/components/nestflow/primitives";
 import { ApiError, api, type Page } from "@/services/api";
-import { ComplaintDialog, RaiseDialog } from "@/features/operations/ComplaintsPage";
+import {
+  ComplaintDialog,
+  RaiseDialog,
+  displayComplaintStatus,
+} from "@/features/operations/ComplaintsPage";
 import { VaccinationsDialog } from "@/features/residents/VaccinationsDialog";
 import { useAppSelector } from "@/store";
 import {
@@ -335,16 +339,10 @@ export default function FamilyPage() {
                       {` · ${formatRelative(c.created_at)}`}
                     </p>
                   </div>
-                  <NFStatusBadge
-                    tone={
-                      c.status === "RESOLVED" || c.status === "CLOSED"
-                        ? "success"
-                        : c.is_overdue
-                          ? "danger"
-                          : "warning"
-                    }
-                    status={c.status.replace(/_/g, " ")}
-                  />
+                  {(() => {
+                    const ds = displayComplaintStatus(c);
+                    return <NFStatusBadge tone={ds.tone} status={ds.label} />;
+                  })()}
                 </button>
               </li>
             ))}

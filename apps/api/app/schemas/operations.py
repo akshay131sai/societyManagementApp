@@ -18,7 +18,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -120,6 +120,20 @@ class ComplaintRating(BaseModel):
     comment: Annotated[str | None, Field(max_length=1000)] = None
 
 
+class ComplaintWorkAction(BaseModel):
+    """Maintenance staff action: start or mark work complete (pending approval)."""
+
+    action: Literal["START", "COMPLETE"]
+    note: Annotated[str | None, Field(max_length=2000)] = None
+
+
+class ComplaintWorkReview(BaseModel):
+    """Maintenance admin review: approve & resolve, or send back to staff."""
+
+    decision: Literal["APPROVE", "REJECT"]
+    note: Annotated[str | None, Field(max_length=2000)] = None
+
+
 class ComplaintCommentCreate(BaseModel):
     body: Annotated[str, Field(min_length=1, max_length=5000)]
     is_internal: bool = False
@@ -168,6 +182,10 @@ class ComplaintRead(BaseModel):
     resolved_at: datetime | None = None
     closed_at: datetime | None = None
     resolution_notes: str | None = None
+    work_status: str | None = None
+    work_notes: str | None = None
+    work_started_at: datetime | None = None
+    work_completed_at: datetime | None = None
     reopen_count: int
     rating: int | None = None
     rating_comment: str | None = None
@@ -182,6 +200,9 @@ class ComplaintDetail(ComplaintRead):
     allowed_transitions: list[ComplaintStatus] = []
     """What this principal can do next. The client renders buttons from this
     rather than re-implementing the transition table."""
+    can_start_work: bool = False
+    can_complete_work: bool = False
+    can_review_work: bool = False
 
 
 class ComplaintSummary(BaseModel):

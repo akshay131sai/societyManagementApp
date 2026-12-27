@@ -17,15 +17,21 @@ signature. The tenant is the session.
 import uuid
 from datetime import date
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile, status
+from pydantic import BaseModel, EmailStr, Field
 
-from app.api.deps import TenantSession, require_any_permission, require_permission
+from app.api.deps import (
+    CentralSession,
+    TenantSession,
+    require_any_permission,
+    require_permission,
+)
 from app.auth.principal import Principal
 from app.core.config import get_settings
-from app.core.errors import ValidationError
-from app.core.permissions import Permission
+from app.core.errors import NotFoundError, ValidationError
+from app.core.permissions import Permission, Role
 from app.models.tenant import Department, VisitorStatus
 from app.schemas.common import Envelope, Page, PageParams, ok
 from app.schemas.operations import (
@@ -39,6 +45,8 @@ from app.schemas.operations import (
     ComplaintSummary,
     ComplaintTransition,
     ComplaintUpdate,
+    ComplaintWorkAction,
+    ComplaintWorkReview,
     IncidentCreate,
     IncidentRead,
     IncidentUpdate,
@@ -60,6 +68,7 @@ from app.schemas.operations import (
     WorkTaskRead,
     WorkTaskUpdate,
 )
+from app.schemas.society import TenantUserCreate, TenantUserRead, TenantUserUpdate
 from app.services.operations import (
     ComplaintService,
     IncidentService,
@@ -68,6 +77,7 @@ from app.services.operations import (
     VisitorService,
     WorkService,
 )
+from app.services.society import TenantUserService
 from app.services.storage import StorageService
 
 router = APIRouter(tags=["operations"])
@@ -242,6 +252,59 @@ async def delete_complaint_photo(
 
 
 @complaints.post(
+    "/{complaint_id}/work",
+    response_model=Envelope[ComplaintRead],
+    summary="Maintenance staff: start or complete work (stays pending until admin approves)",
+)
+async def complaint_work_action(
+    complaint_id: uuid.UUID,
+    payload: ComplaintWorkAction,
+    tenant: TenantSession,
+    principal: Annotated[
+        Principal,
+        Depends(
+            require_any_permission(
+                Permission.MAINTENANCE_TASK_PROGRESS, Permission.COMPLAINT_MANAGE
+            )
+        ),
+    ],
+    request: Request,
+) -> dict[str, Any]:
+    result = await ComplaintService(tenant).work_action(
+        complaint_id, payload, principal, request_id=_rid(request)
+    )
+    msg = (
+        "Work started."
+        if payload.action == "START"
+        else "Work completed and sent for Maintenance Admin approval."
+    )
+    return ok(result, msg)
+
+
+@complaints.post(
+    "/{complaint_id}/review",
+    response_model=Envelope[ComplaintRead],
+    summary="Maintenance admin: approve & resolve work, or send it back to staff",
+)
+async def complaint_work_review(
+    complaint_id: uuid.UUID,
+    payload: ComplaintWorkReview,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.COMPLAINT_MANAGE))],
+    request: Request,
+) -> dict[str, Any]:
+    result = await ComplaintService(tenant).review_work(
+        complaint_id, payload, principal, request_id=_rid(request)
+    )
+    msg = (
+        "Work approved — complaint is now Resolved."
+        if payload.decision == "APPROVE"
+        else "Work sent back to maintenance staff."
+    )
+    return ok(result, msg)
+
+
+@complaints.post(
     "/{complaint_id}/assignment",
     response_model=Envelope[ComplaintRead],
     summary="Assign or unassign a complaint",
@@ -319,6 +382,231 @@ async def comment_on_complaint(
 
 
 router.include_router(complaints)
+
+
+# --------------------------------------------------------------------------- #
+# Maintenance Staff (MAINTENANCE & MAINTENANCE_ADMIN only)
+# --------------------------------------------------------------------------- #
+
+_MAINTENANCE_ROLE_CODES = frozenset({Role.MAINTENANCE.value, Role.MAINTENANCE_ADMIN.value})
+
+
+class MaintenanceStaffCreate(BaseModel):
+    full_name: Annotated[str, Field(min_length=2, max_length=150)]
+    email: EmailStr
+    phone: Annotated[str | None, Field(pattern=r"^[6-9][0-9]{9}$")] = None
+    role_code: Literal["MAINTENANCE", "MAINTENANCE_ADMIN"] = "MAINTENANCE"
+
+
+class MaintenanceStaffUpdate(BaseModel):
+    full_name: Annotated[str | None, Field(min_length=2, max_length=150)] = None
+    phone: Annotated[str | None, Field(pattern=r"^[6-9][0-9]{9}$")] = None
+    is_active: bool | None = None
+    role_code: Literal["MAINTENANCE", "MAINTENANCE_ADMIN"] | None = None
+
+
+async def _ensure_maintenance_user(
+    service: TenantUserService, user_id: uuid.UUID
+) -> dict[str, Any]:
+    target = await service.get(user_id)
+    roles = set(target.get("roles") or [])
+    if not (roles & _MAINTENANCE_ROLE_CODES):
+        raise NotFoundError("Maintenance staff member")
+    return target
+
+
+maintenance_staff = APIRouter(prefix="/maintenance/staff", tags=["maintenance-staff"])
+
+
+@maintenance_staff.get(
+    "",
+    response_model=Envelope[Page[TenantUserRead]],
+    summary="List maintenance staff (MAINTENANCE and MAINTENANCE_ADMIN only)",
+)
+async def list_maintenance_staff(
+    tenant: TenantSession,
+    params: PageDep,
+    principal: Annotated[
+        Principal,
+        Depends(
+            require_any_permission(
+                Permission.MAINTENANCE_MANAGE, Permission.COMPLAINT_MANAGE
+            )
+        ),
+    ],
+    include_inactive: bool = False,
+) -> dict[str, Any]:
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import selectinload
+
+    from app.models.tenant import RoleRow, TenantUser, UserRole
+    from app.services.society import _user_dict
+
+    stmt = select(TenantUser).where(
+        TenantUser.id.in_(
+            select(UserRole.user_id)
+            .join(RoleRow, RoleRow.id == UserRole.role_id)
+            .where(RoleRow.code.in_(sorted(_MAINTENANCE_ROLE_CODES)))
+        )
+    )
+    if not include_inactive:
+        stmt = stmt.where(TenantUser.is_active.is_(True))
+    if params.q:
+        pattern = f"%{params.q.strip().lower()}%"
+        stmt = stmt.where(
+            func.lower(TenantUser.full_name).like(pattern)
+            | func.lower(TenantUser.email).like(pattern)
+        )
+
+    total = int(
+        await tenant.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+        or 0
+    )
+    rows = list(
+        await tenant.scalars(
+            stmt.options(selectinload(TenantUser.user_roles).selectinload(UserRole.role))
+            .order_by(TenantUser.full_name.asc())
+            .offset((params.page - 1) * params.limit)
+            .limit(params.limit)
+        )
+    )
+    items = [_user_dict(u) for u in rows]
+    return ok(Page.build(items, page=params.page, limit=params.limit, total=total))
+
+
+@maintenance_staff.post(
+    "",
+    response_model=Envelope[TenantUserRead],
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a maintenance staff member",
+)
+async def create_maintenance_staff(
+    payload: MaintenanceStaffCreate,
+    request: Request,
+    tenant: TenantSession,
+    central: CentralSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.MAINTENANCE_MANAGE))],
+) -> dict[str, Any]:
+    from app.models.central import PlatformUser, Society
+    from app.repositories.central import PlatformUserRepository
+    from app.services.email import (
+        create_password_setup_token,
+        load_smtp_config,
+        send_member_invite_email,
+    )
+
+    user_service = TenantUserService(tenant)
+    user = await user_service.create(
+        TenantUserCreate(
+            email=payload.email,
+            full_name=payload.full_name.strip(),
+            phone=payload.phone,
+            role_codes=[payload.role_code],
+        ),
+        principal,
+        request_id=_rid(request),
+    )
+
+    repo = PlatformUserRepository(central)
+    email_lower = str(payload.email).lower()
+    existing = await repo.get_by_email_in_society(email_lower, principal.society_id)
+    if existing is None:
+        await repo.create(
+            PlatformUser(
+                firebase_uid=f"pending:{email_lower}",
+                email=email_lower,
+                phone=payload.phone,
+                display_name=payload.full_name.strip(),
+                is_super_admin=False,
+                society_id=principal.society_id,
+                tenant_user_id=user["id"],
+                is_active=True,
+            )
+        )
+    else:
+        existing.tenant_user_id = user["id"]
+
+    society = await central.get(Society, principal.society_id) if principal.society_id else None
+    society_name = society.name if society is not None else "your society"
+    invite_token = create_password_setup_token(
+        email=email_lower,
+        society_id=str(principal.society_id) if principal.society_id else None,
+    )
+    frontend_url = load_smtp_config()["frontend_url"]
+    setup_url = f"{frontend_url}/set-password?token={invite_token}"
+    await send_member_invite_email(
+        to_email=email_lower,
+        display_name=payload.full_name.strip(),
+        society_name=society_name,
+        setup_url=setup_url,
+    )
+    return ok(user, message="Maintenance staff member created.")
+
+
+@maintenance_staff.patch(
+    "/{user_id}",
+    response_model=Envelope[TenantUserRead],
+    summary="Update a maintenance staff member",
+)
+async def update_maintenance_staff(
+    user_id: uuid.UUID,
+    payload: MaintenanceStaffUpdate,
+    request: Request,
+    tenant: TenantSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.MAINTENANCE_MANAGE))],
+) -> dict[str, Any]:
+    service = TenantUserService(tenant)
+    await _ensure_maintenance_user(service, user_id)
+
+    update_fields: dict[str, Any] = {}
+    if payload.full_name is not None:
+        update_fields["full_name"] = payload.full_name.strip()
+    if payload.phone is not None:
+        update_fields["phone"] = payload.phone
+    if payload.is_active is not None:
+        update_fields["is_active"] = payload.is_active
+
+    if update_fields:
+        await service.update(
+            user_id,
+            TenantUserUpdate(**update_fields),
+            principal,
+            request_id=_rid(request),
+        )
+    if payload.role_code is not None:
+        await service.set_roles(
+            user_id, [payload.role_code], principal, request_id=_rid(request)
+        )
+    return ok(await service.get(user_id), message="Maintenance staff member updated.")
+
+
+@maintenance_staff.delete(
+    "/{user_id}",
+    response_model=Envelope[dict[str, bool]],
+    summary="Delete a maintenance staff member",
+)
+async def delete_maintenance_staff(
+    user_id: uuid.UUID,
+    request: Request,
+    tenant: TenantSession,
+    central: CentralSession,
+    principal: Annotated[Principal, Depends(require_permission(Permission.MAINTENANCE_MANAGE))],
+) -> dict[str, Any]:
+    from app.repositories.central import PlatformUserRepository
+
+    service = TenantUserService(tenant)
+    await _ensure_maintenance_user(service, user_id)
+    deleted = await service.delete(user_id, principal, request_id=_rid(request))
+    if principal.society_id is not None:
+        repo = PlatformUserRepository(central)
+        central_user = await repo.get_by_email_in_society(deleted["email"], principal.society_id)
+        if central_user is not None and not central_user.is_super_admin:
+            await central.delete(central_user)
+            await central.flush()
+    return ok({"deleted": True}, message="Maintenance staff member deleted.")
+
+
+router.include_router(maintenance_staff)
 
 
 # --------------------------------------------------------------------------- #

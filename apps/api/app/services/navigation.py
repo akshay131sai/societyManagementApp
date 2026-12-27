@@ -83,6 +83,7 @@ _SOCIETY_NAV: list[tuple[str, str, str, str, str | None]] = [
     ("pets", "Pets", "PawPrint", "/app/pets", Permission.PET_READ),
     ("complaints", "Complaints", "MessageSquareWarning", "/app/complaints", Permission.COMPLAINT_READ),
     ("maintenance", "Maintenance", "Wrench", "/app/maintenance", Permission.MAINTENANCE_READ),
+    ("staff", "Staff", "UserCog", "/app/staff", Permission.MAINTENANCE_MANAGE),
     ("housekeeping", "Housekeeping", "Sparkles", "/app/housekeeping", Permission.HOUSEKEEPING_READ),
     ("security", "Security", "ShieldCheck", "/app/security", Permission.SECURITY_READ),
     ("visitors", "Visitors", "UserRoundCheck", "/app/visitors", Permission.VISITOR_READ),
@@ -105,7 +106,7 @@ _LIVE_KEYS = frozenset(
         # Phase 4
         "payments", "water", "electricity", "utility-integrations", "parking", "vehicles", "pets",
         # Phase 5
-        "complaints", "maintenance", "housekeeping", "security", "visitors",
+        "complaints", "maintenance", "staff", "housekeeping", "security", "visitors",
         "notices", "amenities",
         # Phase 6
         "reports",

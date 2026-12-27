@@ -244,17 +244,25 @@ export interface Complaint {
   status: string;
   location?: string | null;
   photo_url?: string | null;
+  assigned_to?: string | null;
   assignee_name?: string | null;
   is_overdue?: boolean;
   comment_count?: number;
   rating?: number | null;
   resolution_notes?: string | null;
+  work_status?: "IN_PROGRESS" | "PENDING_APPROVAL" | "APPROVED" | string | null;
+  work_notes?: string | null;
+  work_started_at?: string | null;
+  work_completed_at?: string | null;
   created_at?: string;
 }
 
 export interface ComplaintDetail extends Complaint {
   comments: ComplaintComment[];
   allowed_transitions: string[];
+  can_start_work?: boolean;
+  can_complete_work?: boolean;
+  can_review_work?: boolean;
 }
 
 export interface ComplaintSummary {

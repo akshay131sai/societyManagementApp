@@ -47,7 +47,10 @@ import {
   type BadgeTone,
 } from "@/components/nestflow/primitives";
 import { ApiError, api, type Page } from "@/services/api";
-import { ComplaintDialog } from "@/features/operations/ComplaintsPage";
+import {
+  ComplaintDialog,
+  displayComplaintStatus,
+} from "@/features/operations/ComplaintsPage";
 import { useAppSelector } from "@/store";
 import type {
   Complaint,
@@ -541,18 +544,24 @@ export default function WorkPage({ department }: { department: Department }) {
                 {
                   key: "status",
                   header: "Status",
-                  render: (c: Complaint) => (
-                    <NFStatusBadge
-                      status={c.status.replace(/_/g, " ")}
-                      tone={
-                        c.status === "RESOLVED" || c.status === "CLOSED"
-                          ? "success"
-                          : c.is_overdue
-                            ? "danger"
-                            : "warning"
-                      }
-                    />
-                  ),
+                  render: (c: Complaint) => {
+                    const ds = displayComplaintStatus(c);
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <NFStatusBadge status={ds.label} tone={ds.tone} />
+                        {c.status !== "RESOLVED" &&
+                          c.status !== "CLOSED" &&
+                          c.work_status === "PENDING_APPROVAL" && (
+                            <NFStatusBadge status="Pending Approval" tone="info" />
+                          )}
+                        {c.status !== "RESOLVED" &&
+                          c.status !== "CLOSED" &&
+                          c.work_status === "IN_PROGRESS" && (
+                            <NFStatusBadge status="Work Started" tone="info" />
+                          )}
+                      </div>
+                    );
+                  },
                 },
               ]}
               rows={complaints?.items ?? []}
@@ -754,18 +763,27 @@ function ProgressDialog({
   );
 }
 
-function useStaff(enabled: boolean): TenantUser[] {
+function useStaff(enabled: boolean, route: string): TenantUser[] {
   const [staff, setStaff] = React.useState<TenantUser[]>([]);
   React.useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
+    const endpoint = route === "maintenance" ? "/maintenance/staff" : "/users";
     api
-      .get<Page<TenantUser>>("/users", { limit: 100 }, controller.signal)
+      .get<Page<TenantUser>>(endpoint, { limit: 100 }, controller.signal)
       .then((r) => setStaff(r.items))
       .catch(() => undefined);
     return () => controller.abort();
-  }, [enabled]);
+  }, [enabled, route]);
   return staff;
+}
+
+function staffOptionLabel(u: TenantUser, route: string): string {
+  if (route !== "maintenance") return u.full_name;
+  const role = u.roles.includes("MAINTENANCE_ADMIN")
+    ? "Maintenance Admin"
+    : "Maintenance Staff";
+  return `${u.full_name} (${role})`;
 }
 
 function TaskDialog({
@@ -781,7 +799,7 @@ function TaskDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
-  const staff = useStaff(open);
+  const staff = useStaff(open, route);
   const [title, setTitle] = React.useState("");
   const [dueOn, setDueOn] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [area, setArea] = React.useState("");
@@ -891,7 +909,7 @@ function TaskDialog({
               <option value="">Nobody yet</option>
               {staff.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.full_name}
+                  {staffOptionLabel(u, route)}
                 </option>
               ))}
             </NFSelect>
@@ -915,7 +933,7 @@ function ScheduleDialog({
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
-  const staff = useStaff(open);
+  const staff = useStaff(open, route);
   const [title, setTitle] = React.useState("");
   const [recurrence, setRecurrence] = React.useState<Recurrence>("MONTHLY");
   const [startsOn, setStartsOn] = React.useState(() => new Date().toISOString().slice(0, 10));
@@ -1044,7 +1062,7 @@ function ScheduleDialog({
               <option value="">Nobody yet</option>
               {staff.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.full_name}
+                  {staffOptionLabel(u, route)}
                 </option>
               ))}
             </NFSelect>

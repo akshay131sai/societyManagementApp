@@ -1098,6 +1098,10 @@ export interface Complaint {
   resolved_at: string | null;
   closed_at: string | null;
   resolution_notes: string | null;
+  work_status?: "IN_PROGRESS" | "PENDING_APPROVAL" | "APPROVED" | string | null;
+  work_notes?: string | null;
+  work_started_at?: string | null;
+  work_completed_at?: string | null;
   reopen_count: number;
   rating: number | null;
   rating_comment: string | null;
@@ -1111,6 +1115,9 @@ export interface ComplaintDetail extends Complaint {
   comments: ComplaintComment[];
   /** What this principal may do next — the client renders buttons from this. */
   allowed_transitions: ComplaintStatus[];
+  can_start_work?: boolean;
+  can_complete_work?: boolean;
+  can_review_work?: boolean;
 }
 
 export interface ComplaintSummary {

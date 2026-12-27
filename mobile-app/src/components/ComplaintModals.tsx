@@ -32,6 +32,13 @@ const CATEGORIES = [
 ];
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"];
 
+export function displayComplaintStatusLabel(c: Partial<Complaint>): string {
+  if (c.status === "RESOLVED") return "RESOLVED";
+  if (c.status === "CLOSED") return "CLOSED";
+  if (c.status === "REJECTED") return "REJECTED";
+  return "PENDING";
+}
+
 export function formatComplaintPlace(c: Partial<Complaint>): string {
   const bits: string[] = [];
   if (c.flat_number) bits.push(`Flat ${c.flat_number}`);
@@ -307,10 +314,12 @@ export function RaiseComplaintModal({
 
 export function ComplaintDetailModal({
   complaint,
+  canAssign = false,
   onClose,
   onChanged,
 }: {
   complaint: Complaint | null;
+  canAssign?: boolean;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -318,8 +327,10 @@ export function ComplaintDetailModal({
   const styles = useMemo(() => makeStyles(theme), [theme]);
 
   const [detail, setDetail] = useState<ComplaintDetail | null>(null);
+  const [staff, setStaff] = useState<{ id: string; full_name: string; roles: string[] }[]>([]);
   const [loading, setLoading] = useState(false);
   const [comment, setComment] = useState("");
+  const [workNote, setWorkNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [fullPhotoOpen, setFullPhotoOpen] = useState(false);
 
@@ -339,12 +350,39 @@ export function ComplaintDetailModal({
     if (!complaint) {
       setDetail(null);
       setComment("");
+      setWorkNote("");
       setFullPhotoOpen(false);
       return;
     }
     setComment("");
+    setWorkNote("");
     void loadDetail(complaint.id);
   }, [complaint, loadDetail]);
+
+  useEffect(() => {
+    if (!complaint || !canAssign) return;
+    api
+      .get<{ items: { id: string; full_name: string; roles: string[] }[] }>(
+        "/maintenance/staff",
+        { limit: 100 },
+      )
+      .then((res) => setStaff(res.items ?? []))
+      .catch(() => undefined);
+  }, [complaint, canAssign]);
+
+  const assignTo = async (userId: string | null) => {
+    if (!complaint) return;
+    setBusy(true);
+    try {
+      await api.post(`/complaints/${complaint.id}/assignment`, { assigned_to: userId });
+      await loadDetail(complaint.id);
+      onChanged();
+    } catch (e) {
+      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not update assignment.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (!complaint) return null;
 
@@ -370,6 +408,53 @@ export function ComplaintDetailModal({
       onChanged();
     } catch (e) {
       Alert.alert("Could not update", e instanceof ApiError ? e.message : "Invalid transition.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runWorkAction = async (action: "START" | "COMPLETE") => {
+    setBusy(true);
+    try {
+      const res = await api.post<Complaint>(`/complaints/${complaint.id}/work`, {
+        action,
+        note: workNote.trim() || undefined,
+      });
+      setWorkNote("");
+      await loadDetail(complaint.id);
+      onChanged();
+      Alert.alert(
+        action === "START" ? "Work Started" : "Sent for Approval",
+        action === "START"
+          ? "Work is in progress. Status stays PENDING until Maintenance Admin approves."
+          : "Work completed and sent to Maintenance Admin for review. Ticket stays PENDING until approved.",
+      );
+      void res;
+    } catch (e) {
+      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not update work status.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runWorkReview = async (decision: "APPROVE" | "REJECT") => {
+    setBusy(true);
+    try {
+      await api.post(`/complaints/${complaint.id}/review`, {
+        decision,
+        note: workNote.trim() || undefined,
+      });
+      setWorkNote("");
+      await loadDetail(complaint.id);
+      onChanged();
+      Alert.alert(
+        decision === "APPROVE" ? "Complaint Resolved" : "Sent Back to Staff",
+        decision === "APPROVE"
+          ? "Approved and closed. This ticket now shows as RESOLVED everywhere."
+          : "Returned to maintenance staff for further work.",
+      );
+    } catch (e) {
+      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not review work.");
     } finally {
       setBusy(false);
     }
@@ -441,7 +526,16 @@ export function ComplaintDetailModal({
                 </Text>
                 <Text style={styles.placeSub}>
                   {data.category.replaceAll("_", " ")} · {data.priority} ·{" "}
-                  {data.status.replaceAll("_", " ")}
+                  {displayComplaintStatusLabel(data)}
+                  {data.status !== "RESOLVED" &&
+                  data.status !== "CLOSED" &&
+                  data.work_status === "PENDING_APPROVAL"
+                    ? " (Pending Admin Approval)"
+                    : data.status !== "RESOLVED" &&
+                        data.status !== "CLOSED" &&
+                        data.work_status === "IN_PROGRESS"
+                      ? " (Work Started)"
+                      : ""}
                   {data.location ? ` · ${data.location}` : ""}
                 </Text>
               </View>
@@ -473,6 +567,144 @@ export function ComplaintDetailModal({
 
             {data.raised_by_name ? (
               <Text style={styles.raisedBy}>Raised by: {data.raised_by_name}</Text>
+            ) : null}
+
+            {/* Two-step Maintenance Approval Workflow */}
+            {detail?.can_start_work ||
+            detail?.can_complete_work ||
+            detail?.can_review_work ||
+            (data.status !== "RESOLVED" &&
+              data.status !== "CLOSED" &&
+              data.work_status === "PENDING_APPROVAL") ? (
+              <View style={styles.workflowBox}>
+                <Text style={styles.sectionHeading}>Maintenance Workflow</Text>
+                {data.work_status === "PENDING_APPROVAL" && (
+                  <View style={styles.approvalBanner}>
+                    <Text style={styles.approvalBannerText}>
+                      Work completed by staff — awaiting Maintenance Admin approval.
+                      Ticket remains PENDING until approved and closed.
+                    </Text>
+                    {data.work_notes ? (
+                      <Text style={styles.approvalNote}>Staff note: {data.work_notes}</Text>
+                    ) : null}
+                  </View>
+                )}
+
+                {detail?.can_start_work ||
+                detail?.can_complete_work ||
+                detail?.can_review_work ? (
+                  <>
+                    <TextInput
+                      style={[
+                        styles.textInput,
+                        { height: 64, textAlignVertical: "top", paddingTop: 8, marginTop: 6 },
+                      ]}
+                      multiline
+                      value={workNote}
+                      onChangeText={setWorkNote}
+                      placeholder={
+                        detail?.can_review_work
+                          ? "Optional review note…"
+                          : detail?.can_complete_work
+                            ? "Describe work completed (for admin review)…"
+                            : "Optional note when starting work…"
+                      }
+                      placeholderTextColor={theme.textMuted}
+                    />
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                      {detail?.can_start_work ? (
+                        <Pressable
+                          style={[styles.chip, styles.chipSelected, busy && { opacity: 0.5 }]}
+                          disabled={busy}
+                          onPress={() => void runWorkAction("START")}
+                        >
+                          <Text style={styles.chipTextSelected}>Start Work</Text>
+                        </Pressable>
+                      ) : null}
+                      {detail?.can_complete_work ? (
+                        <Pressable
+                          style={[styles.chip, styles.chipSelected, busy && { opacity: 0.5 }]}
+                          disabled={busy}
+                          onPress={() => void runWorkAction("COMPLETE")}
+                        >
+                          <Text style={styles.chipTextSelected}>Complete Work</Text>
+                        </Pressable>
+                      ) : null}
+                      {detail?.can_review_work ? (
+                        <>
+                          <Pressable
+                            style={[
+                              styles.chip,
+                              { backgroundColor: theme.success, borderColor: theme.success },
+                              busy && { opacity: 0.5 },
+                            ]}
+                            disabled={busy}
+                            onPress={() => void runWorkReview("APPROVE")}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>
+                              Approve &amp; Close (Resolved)
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            style={[styles.chip, busy && { opacity: 0.5 }]}
+                            disabled={busy}
+                            onPress={() => void runWorkReview("REJECT")}
+                          >
+                            <Text style={styles.chipText}>Send Back</Text>
+                          </Pressable>
+                        </>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+
+            {canAssign ? (
+              <View style={{ marginBottom: 10 }}>
+                <Text style={styles.sectionHeading}>
+                  Assign to Maintenance
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingVertical: 4 }}
+                >
+                  <Pressable
+                    style={[
+                      styles.chip,
+                      !detail?.assigned_to && styles.chipSelected,
+                    ]}
+                    disabled={busy}
+                    onPress={() => void assignTo(null)}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        !detail?.assigned_to && styles.chipTextSelected,
+                      ]}
+                    >
+                      Unassigned
+                    </Text>
+                  </Pressable>
+                  {staff.map((m) => {
+                    const active = detail?.assigned_to === m.id;
+                    const shortRole = m.roles.includes("MAINTENANCE_ADMIN") ? "Admin" : "Staff";
+                    return (
+                      <Pressable
+                        key={m.id}
+                        style={[styles.chip, active && styles.chipSelected]}
+                        disabled={busy}
+                        onPress={() => void assignTo(m.id)}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextSelected]}>
+                          {m.full_name} ({shortRole})
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
             ) : null}
 
             {/* Comments & Timeline */}
@@ -725,6 +957,22 @@ const makeStyles = (theme: ResolvedTheme) =>
     },
     descText: { fontSize: 14, color: theme.text, lineHeight: 20, marginBottom: 6 },
     raisedBy: { fontSize: 11, color: theme.textMuted, marginBottom: 10 },
+    workflowBox: {
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: theme.border,
+      padding: 12,
+      marginBottom: 12,
+    },
+    approvalBanner: {
+      backgroundColor: theme.warningSubtle,
+      borderRadius: 8,
+      padding: 9,
+      marginBottom: 4,
+    },
+    approvalBannerText: { fontSize: 12, fontWeight: "600", color: theme.warning, lineHeight: 17 },
+    approvalNote: { fontSize: 12, color: theme.text, marginTop: 4 },
     mutedText: { fontSize: 12, color: theme.textMuted, marginBottom: 8 },
     commentCard: {
       backgroundColor: theme.surfaceAlt,

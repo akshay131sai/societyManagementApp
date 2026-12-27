@@ -1,0 +1,27 @@
+{
+    "exported_at":  "2026-12-27T16:25:18.4709803Z",
+    "central_db":  "nestflow_platform",
+    "databases":  [
+                      {
+                          "name":  "nestflow_platform",
+                          "file":  "nestflow_platform.sql",
+                          "is_central":  true,
+                          "alembic_version":  "8f3d2c6a1b57",
+                          "bytes":  80533
+                      },
+                      {
+                          "name":  "nestflow_society_0001",
+                          "file":  "nestflow_society_0001.sql",
+                          "is_central":  false,
+                          "alembic_version":  "e6f7a8b9c0d1",
+                          "bytes":  2214314
+                      },
+                      {
+                          "name":  "nestflow_society_0002",
+                          "file":  "nestflow_society_0002.sql",
+                          "is_central":  false,
+                          "alembic_version":  "e6f7a8b9c0d1",
+                          "bytes":  172928
+                      }
+                  ]
+}

@@ -93,6 +93,16 @@ const PRIORITY_TONE: Record<Priority, BadgeTone> = {
   URGENT: "danger",
 };
 
+export function displayComplaintStatus(c: Pick<Complaint, "status" | "work_status">): {
+  label: string;
+  tone: BadgeTone;
+} {
+  if (c.status === "RESOLVED") return { label: "RESOLVED", tone: "success" };
+  if (c.status === "CLOSED") return { label: "CLOSED", tone: "neutral" };
+  if (c.status === "REJECTED") return { label: "REJECTED", tone: "danger" };
+  return { label: "PENDING", tone: "warning" };
+}
+
 const STATUS_TONE: Record<ComplaintStatus, BadgeTone> = {
   OPEN: "warning",
   ACKNOWLEDGED: "info",
@@ -215,19 +225,32 @@ export default function ComplaintsPage() {
     {
       key: "status",
       header: "Status",
-      render: (c) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <NFStatusBadge status={c.status} tone={STATUS_TONE[c.status]} />
-          {c.is_overdue && (
-            <span
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--nf-danger)]"
-              title={c.due_by ? `Target was ${formatDateTime(c.due_by)}` : undefined}
-            >
-              <AlertTriangle className="size-3" aria-hidden /> Overdue
-            </span>
-          )}
-        </div>
-      ),
+      render: (c) => {
+        const ds = displayComplaintStatus(c);
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <NFStatusBadge status={ds.label} tone={ds.tone} />
+            {c.status !== "RESOLVED" &&
+              c.status !== "CLOSED" &&
+              c.work_status === "PENDING_APPROVAL" && (
+                <NFStatusBadge status="Pending Approval" tone="info" />
+              )}
+            {c.status !== "RESOLVED" &&
+              c.status !== "CLOSED" &&
+              c.work_status === "IN_PROGRESS" && (
+                <NFStatusBadge status="Work Started" tone="info" />
+              )}
+            {c.is_overdue && (
+              <span
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--nf-danger)]"
+                title={c.due_by ? `Target was ${formatDateTime(c.due_by)}` : undefined}
+              >
+                <AlertTriangle className="size-3" aria-hidden /> Overdue
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     ...(canManage
       ? [
@@ -447,6 +470,7 @@ export function ComplaintDialog({
   const [error, setError] = React.useState<string | null>(null);
   const [moving, setMoving] = React.useState<ComplaintStatus | null>(null);
   const [rating, setRating] = React.useState(0);
+  const [workNote, setWorkNote] = React.useState("");
 
   const load = React.useCallback(() => {
     api
@@ -460,7 +484,7 @@ export function ComplaintDialog({
   React.useEffect(() => {
     if (!canManage) return;
     api
-      .get<Page<TenantUser>>("/users", { limit: 100 })
+      .get<Page<TenantUser>>("/maintenance/staff", { limit: 100 })
       .then((r) => setStaff(r.items))
       .catch(() => undefined);
   }, [canManage]);
@@ -534,7 +558,20 @@ export function ComplaintDialog({
           )}
 
           <div className="flex flex-wrap items-center gap-2">
-            <NFStatusBadge status={detail.status} tone={STATUS_TONE[detail.status]} />
+            {(() => {
+              const ds = displayComplaintStatus(detail);
+              return <NFStatusBadge status={ds.label} tone={ds.tone} />;
+            })()}
+            {detail.status !== "RESOLVED" &&
+              detail.status !== "CLOSED" &&
+              detail.work_status === "PENDING_APPROVAL" && (
+                <NFStatusBadge status="Pending Admin Approval" tone="info" />
+              )}
+            {detail.status !== "RESOLVED" &&
+              detail.status !== "CLOSED" &&
+              detail.work_status === "IN_PROGRESS" && (
+                <NFStatusBadge status="Work In Progress" tone="info" />
+              )}
             <NFStatusBadge status={detail.priority} tone={PRIORITY_TONE[detail.priority]} />
             <span className="text-[13px] text-[var(--nf-text-muted)]">
               {categoryLabel(detail.category)}
@@ -584,6 +621,121 @@ export function ComplaintDialog({
             {detail.description}
           </p>
 
+          {(detail.can_start_work || detail.can_complete_work || detail.can_review_work) && (
+            <div className="space-y-3 rounded-[var(--nf-radius)] border border-[var(--nf-border)] bg-[var(--nf-background)] p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[var(--nf-text-muted)]">
+                Maintenance Workflow
+              </p>
+
+              {detail.work_status === "PENDING_APPROVAL" && (
+                <div className="rounded-[var(--nf-radius-sm)] border border-[var(--nf-warning)]/30 bg-[var(--nf-warning-subtle)] px-3 py-2 text-[13px] text-[var(--nf-warning)]">
+                  Work completed by maintenance staff — awaiting Maintenance Admin approval.
+                  Ticket remains <strong>PENDING</strong> until approved and closed.
+                  {detail.work_notes && (
+                    <p className="mt-1 text-[var(--nf-text)]">
+                      Staff note: {detail.work_notes}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <NFTextarea
+                rows={2}
+                placeholder={
+                  detail.can_review_work
+                    ? "Optional review note before approving or sending back…"
+                    : detail.can_complete_work
+                      ? "Describe what work was done (sent to Maintenance Admin)…"
+                      : "Optional note when starting work…"
+                }
+                value={workNote}
+                onChange={(e) => setWorkNote(e.target.value)}
+              />
+
+              <div className="flex flex-wrap gap-2">
+                {detail.can_start_work && (
+                  <NFButton
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await api.post(`/complaints/${detail.id}/work`, {
+                          action: "START",
+                          note: workNote.trim() || null,
+                        });
+                        setWorkNote("");
+                      })
+                    }
+                  >
+                    Start Work
+                  </NFButton>
+                )}
+                {detail.can_complete_work && (
+                  <NFButton
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await api.post(`/complaints/${detail.id}/work`, {
+                          action: "COMPLETE",
+                          note: workNote.trim() || null,
+                        });
+                        setWorkNote("");
+                      })
+                    }
+                  >
+                    Complete Work (Send for Approval)
+                  </NFButton>
+                )}
+                {detail.can_review_work && (
+                  <>
+                    <NFButton
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await api.post(`/complaints/${detail.id}/review`, {
+                            decision: "APPROVE",
+                            note: workNote.trim() || null,
+                          });
+                          setWorkNote("");
+                        })
+                      }
+                    >
+                      Approve &amp; Close (Mark Resolved)
+                    </NFButton>
+                    <NFButton
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          await api.post(`/complaints/${detail.id}/review`, {
+                            decision: "REJECT",
+                            note: workNote.trim() || null,
+                          });
+                          setWorkNote("");
+                        })
+                      }
+                    >
+                      Send Back
+                    </NFButton>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {detail.status !== "RESOLVED" &&
+            detail.status !== "CLOSED" &&
+            detail.work_status === "PENDING_APPROVAL" &&
+            !detail.can_review_work && (
+              <div className="rounded-[var(--nf-radius-sm)] border border-[var(--nf-info)]/30 bg-[var(--nf-info-subtle)] px-3 py-2 text-[13px] text-[var(--nf-text)]">
+                Maintenance has completed the work. Awaiting Maintenance Admin approval — status
+                stays <strong>PENDING</strong> until approved.
+              </div>
+            )}
+
           {canManage && (
             <NFField label="Assigned to" htmlFor="c-assignee">
               <NFSelect
@@ -601,7 +753,11 @@ export function ComplaintDialog({
                 <option value="">Unassigned</option>
                 {staff.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name}
+                    {u.full_name} (
+                    {u.roles.includes("MAINTENANCE_ADMIN")
+                      ? "Maintenance Admin"
+                      : "Maintenance Staff"}
+                    )
                   </option>
                 ))}
               </NFSelect>
