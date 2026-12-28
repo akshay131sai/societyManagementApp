@@ -2,7 +2,6 @@ import "react-native-gesture-handler";
 import { Ionicons } from "@expo/vector-icons";
 import {
   createDrawerNavigator,
-  DrawerContentScrollView,
   type DrawerContentComponentProps,
 } from "@react-navigation/drawer";
 import {
@@ -19,12 +18,14 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import ToastManager from "toastify-react-native";
 
 import { Avatar } from "./src/components/Avatar";
@@ -167,10 +168,82 @@ function mapTabKeyToRoute(tab: TabKey): string {
   }
 }
 
+function alphaColor(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) return `rgba(79, 70, 229, ${alpha})`;
+  const value = parseInt(match[1], 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+
+const SOCIETY_NAV_GROUPS: { title: string; keys: string[] }[] = [
+  {
+    title: "Overview",
+    keys: ["dashboard", "3d-view", "buildings", "flats", "residents", "family", "users"],
+  },
+  {
+    title: "Billing & Payments",
+    keys: [
+      "billing-master",
+      "bill-builder",
+      "bill-builder-v2",
+      "bills",
+      "bills-v2",
+      "payments",
+    ],
+  },
+  {
+    title: "Utilities",
+    keys: ["water", "electricity", "utility-integrations"],
+  },
+  {
+    title: "Community",
+    keys: ["notices", "complaints", "visitors", "security", "amenities"],
+  },
+  {
+    title: "Operations",
+    keys: ["maintenance", "staff", "housekeeping", "parking", "vehicles", "pets"],
+  },
+  {
+    title: "Platform",
+    keys: ["societies", "plans", "subscriptions", "audit"],
+  },
+  {
+    title: "Settings",
+    keys: ["reports", "appearance", "settings"],
+  },
+];
+
+function groupNavItems(navItems: NavItem[]): { title: string; items: NavItem[] }[] {
+  const byKey = new Map(navItems.map((item) => [item.key, item]));
+  const placed = new Set<string>();
+  const groups: { title: string; items: NavItem[] }[] = [];
+
+  for (const group of SOCIETY_NAV_GROUPS) {
+    const items: NavItem[] = [];
+    for (const key of group.keys) {
+      const item = byKey.get(key);
+      if (item) {
+        items.push(item);
+        placed.add(key);
+      }
+    }
+    if (items.length > 0) {
+      groups.push({ title: group.title, items });
+    }
+  }
+
+  const rest = navItems.filter((item) => !placed.has(item.key));
+  if (rest.length > 0) {
+    groups.push({ title: "More", items: rest });
+  }
+  return groups;
+}
+
 interface CustomDrawerProps extends DrawerContentComponentProps {
   me: MeResponse;
   navItems: NavItem[];
   onSignOut: () => void;
+  onEnterCommunity: () => void;
 }
 
 function CustomDrawerContent({
@@ -179,108 +252,206 @@ function CustomDrawerContent({
   me,
   navItems,
   onSignOut,
+  onEnterCommunity,
 }: CustomDrawerProps) {
   const { theme } = useAppTheme();
+  const insets = useSafeAreaInsets();
   const activeRouteName = state.routes[state.index]?.name;
   const primaryRole = me.principal.roles[0] ? formatRole(me.principal.roles[0]) : "Member";
   const isFlatScoped =
     !me.principal.permissions.includes("resident.manage") &&
     (me.principal.flat_numbers?.length ?? 0) > 0;
   const flatLabel = isFlatScoped ? `Flat ${me.principal.flat_numbers!.join(", ")}` : null;
+  const societyName = me.society?.name ?? "NestFlow";
+  const displayName = me.principal.display_name || me.principal.email;
+  const groups = useMemo(() => groupNavItems(navItems), [navItems]);
+  const sidebarIsDark = theme.sidebarForeground === "#FFFFFF";
+  const softOverlay = sidebarIsDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.06)";
 
   return (
-    <SafeAreaView
-      style={[styles.drawerSafe, { backgroundColor: theme.sidebar }]}
-      edges={["top", "bottom"]}
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.drawerRoot,
+        { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 },
+      ]}
     >
-      {/* Drawer Header */}
-      <View style={[styles.drawerHeader, { borderBottomColor: theme.sidebarBorder }]}>
-        {theme.logoUrl ? (
-          <Image
-            source={{ uri: theme.logoUrl }}
-            style={styles.drawerLogoImg}
-            resizeMode="cover"
-          />
-        ) : (
-          <View style={[styles.drawerLogo, { backgroundColor: theme.primary }]}>
-            <Text style={[styles.drawerLogoText, { color: theme.primaryForeground }]}>
-              {(me.society?.name ?? "N")[0].toUpperCase()}
-            </Text>
-          </View>
-        )}
-        <View style={{ flex: 1 }}>
-          <Text
-            style={[styles.drawerSociety, { color: theme.sidebarForeground }]}
-            numberOfLines={1}
-          >
-            {me.society?.name ?? "NestFlow"}
-          </Text>
-          <Text
-            style={[styles.drawerUser, { color: theme.sidebarForeground, opacity: 0.78 }]}
-            numberOfLines={1}
-          >
-            {me.principal.display_name || me.principal.email}
-          </Text>
-          <Text style={[styles.drawerRole, { color: theme.primary }]}>
-            {primaryRole}
-            {flatLabel ? ` · ${flatLabel}` : ""}
-          </Text>
-        </View>
-      </View>
-
-      {/* Nav Items */}
-      <DrawerContentScrollView
-        contentContainerStyle={styles.drawerScroll}
-        showsVerticalScrollIndicator={false}
+      <View
+        style={[
+          styles.drawerCardWrap,
+          { backgroundColor: theme.surface, shadowColor: "#1E1B4B" },
+        ]}
       >
-        {navItems.map((item) => {
-          const isActive = activeRouteName === item.key;
-          return (
-            <Pressable
-              key={item.key}
+        <View style={[styles.drawerCard, { backgroundColor: theme.surface }]}>
+          <View style={[styles.drawerHero, { backgroundColor: theme.sidebar }]}>
+            <View
+              pointerEvents="none"
               style={[
-                styles.drawerItem,
-                isActive && { backgroundColor: theme.sidebarActiveBg },
+                styles.drawerHeroTint,
+                { backgroundColor: alphaColor(theme.primary, sidebarIsDark ? 0.2 : 0.12) },
               ]}
-              onPress={() => {
-                navigation.navigate(item.key);
-                navigation.closeDrawer();
-              }}
-            >
-              <Ionicons
-                name={iconForNavKey(item.key)}
-                size={19}
-                color={isActive ? theme.primary : theme.sidebarForeground}
-              />
+            />
+            <View
+              pointerEvents="none"
+              style={[
+                styles.drawerHeroOrbLarge,
+                {
+                  backgroundColor: sidebarIsDark
+                    ? "rgba(255,255,255,0.08)"
+                    : "rgba(255,255,255,0.38)",
+                },
+              ]}
+            />
+            <View
+              pointerEvents="none"
+              style={[
+                styles.drawerHeroOrbSmall,
+                { backgroundColor: alphaColor(theme.accent, sidebarIsDark ? 0.26 : 0.2) },
+              ]}
+            />
+
+            <View style={styles.drawerHeroTop}>
+              <View style={[styles.drawerBrandPill, { backgroundColor: softOverlay }]}>
+                {theme.logoUrl ? (
+                  <Image source={{ uri: theme.logoUrl }} style={styles.drawerBrandLogo} />
+                ) : (
+                  <Ionicons name="business" size={13} color={theme.sidebarForeground} />
+                )}
+                <Text
+                  style={[styles.drawerBrandText, { color: theme.sidebarForeground }]}
+                  numberOfLines={1}
+                >
+                  {societyName}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => navigation.closeDrawer()}
+                hitSlop={8}
+                style={[styles.drawerCloseBtn, { backgroundColor: softOverlay }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close navigation menu"
+              >
+                <Ionicons name="close" size={18} color={theme.sidebarForeground} />
+              </Pressable>
+            </View>
+
+            <View style={styles.drawerProfile}>
+              <View style={styles.drawerAvatarRing}>
+                <Avatar
+                  name={displayName}
+                  imageUrl={resolveMediaUrl(me.principal.avatar_url)}
+                  size={56}
+                />
+              </View>
               <Text
-                style={[
-                  styles.drawerItemLabel,
-                  { color: isActive ? theme.primary : theme.sidebarForeground },
-                  isActive && styles.drawerItemLabelActive,
-                ]}
+                style={[styles.drawerProfileName, { color: theme.sidebarForeground }]}
                 numberOfLines={1}
               >
-                {item.label}
+                {displayName}
               </Text>
-              {isActive ? (
-                <View style={[styles.activeDot, { backgroundColor: theme.primary }]} />
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </DrawerContentScrollView>
+              <Text
+                style={[styles.drawerProfileMeta, { color: theme.sidebarForeground }]}
+                numberOfLines={1}
+              >
+                {primaryRole}
+                {flatLabel ? ` · ${flatLabel}` : ""}
+              </Text>
+            </View>
+          </View>
 
-      {/* Footer / Sign Out */}
-      <View style={[styles.drawerFooter, { borderTopColor: theme.sidebarBorder }]}>
-        <Pressable
-          style={[styles.signOutBtn, { backgroundColor: theme.dangerSubtle }]}
-          onPress={onSignOut}
-        >
-          <Ionicons name="log-out-outline" size={19} color={theme.danger} />
-          <Text style={[styles.signOutText, { color: theme.danger }]}>Sign Out</Text>
-        </Pressable>
+          <View style={[styles.drawerBody, { backgroundColor: theme.surface }]}>
+            <ScrollView
+              style={styles.drawerScroll}
+              contentContainerStyle={styles.drawerScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {groups.map((group) => (
+                <View key={group.title} style={styles.drawerSection}>
+                  <Text style={[styles.drawerSectionTitle, { color: theme.textMuted }]}>
+                    {group.title}
+                  </Text>
+                  <View style={styles.drawerList}>
+                    {group.items.map((item) => {
+                      const isActive = activeRouteName === item.key;
+                      return (
+                        <Pressable
+                          key={item.key}
+                          style={({ pressed }) => [
+                            styles.drawerItem,
+                            isActive && { backgroundColor: theme.primarySubtle },
+                            pressed && styles.drawerItemPressed,
+                          ]}
+                          onPress={() => {
+                            navigation.navigate(item.key);
+                            navigation.closeDrawer();
+                          }}
+                        >
+                          <Ionicons
+                            name={iconForNavKey(item.key)}
+                            size={19}
+                            color={isActive ? theme.primary : theme.textMuted}
+                          />
+                          <Text
+                            style={[
+                              styles.drawerItemLabel,
+                              { color: isActive ? theme.primary : theme.text },
+                              isActive && styles.drawerItemLabelActive,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {item.label}
+                          </Text>
+                          {isActive ? (
+                            <View
+                              style={[styles.activeDot, { backgroundColor: theme.primary }]}
+                            />
+                          ) : null}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={[styles.drawerFooter, { backgroundColor: theme.surface }]}>
+              <View style={[styles.drawerDivider, { backgroundColor: theme.border }]} />
+              <Pressable
+                style={({ pressed }) => [
+                  styles.drawerSignOutRow,
+                  pressed && styles.drawerItemPressed,
+                ]}
+                onPress={onSignOut}
+              >
+                <Ionicons name="log-out-outline" size={19} color={theme.danger} />
+                <Text style={[styles.drawerSignOutText, { color: theme.danger }]}>
+                  Sign Out
+                </Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.drawerCommunityBtn,
+                  {
+                    backgroundColor: theme.primarySubtle,
+                    borderColor: alphaColor(theme.primary, theme.isDark ? 0.35 : 0.22),
+                  },
+                  pressed && styles.drawerItemPressed,
+                ]}
+                onPress={() => {
+                  navigation.closeDrawer();
+                  onEnterCommunity();
+                }}
+              >
+                <Ionicons name="sparkles" size={16} color={theme.primary} />
+                <Text style={[styles.drawerCommunityText, { color: theme.primary }]}>
+                  Community
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -302,6 +473,8 @@ function AuthenticatedDrawer({
   onRefreshPush: () => Promise<void>;
 }) {
   const { theme } = useAppTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const drawerPanelWidth = Math.min(320, windowWidth - 64) + 32;
   const navigationRef = useMemo(() => createNavigationContainerRef<Record<string, undefined>>(), []);
   const navItems = useMemo(() => {
     const raw = me.navigation && me.navigation.length > 0 ? me.navigation : FALLBACK_NAV;
@@ -388,9 +561,12 @@ function AuthenticatedDrawer({
             backgroundColor: theme.background,
           },
           drawerStyle: {
-            width: 290,
-            backgroundColor: theme.sidebar,
+            width: drawerPanelWidth,
+            backgroundColor: "transparent",
+            borderTopRightRadius: 0,
+            borderBottomRightRadius: 0,
           },
+          overlayColor: "rgba(30,27,75,0.48)",
           headerRight: () => {
             const isFlatScoped =
               !me.principal.permissions.includes("resident.manage") &&
@@ -432,6 +608,7 @@ function AuthenticatedDrawer({
             me={me}
             navItems={navItems}
             onSignOut={onSignOut}
+            onEnterCommunity={onEnterCommunity}
           />
         )}
       >
@@ -789,103 +966,200 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   bootText: { fontSize: 13, color: COLORS.textMuted },
-  drawerSafe: {
+  drawerRoot: {
     flex: 1,
-    backgroundColor: COLORS.surface,
+    paddingLeft: 12,
+    paddingRight: 20,
   },
-  drawerHeader: {
+  drawerCardWrap: {
+    flex: 1,
+    borderRadius: 28,
+    shadowOpacity: 0.25,
+    shadowRadius: 14,
+    shadowOffset: { width: 2, height: 0 },
+    elevation: 14,
+  },
+  drawerCard: {
+    flex: 1,
+    borderRadius: 28,
+    overflow: "hidden",
+  },
+  drawerHero: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 28,
+    overflow: "hidden",
+  },
+  drawerHeroTint: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  drawerHeroOrbLarge: {
+    position: "absolute",
+    top: -50,
+    right: -40,
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+  },
+  drawerHeroOrbSmall: {
+    position: "absolute",
+    left: -30,
+    bottom: -40,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+  },
+  drawerHeroTop: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    justifyContent: "space-between",
+    gap: 8,
   },
-  drawerLogo: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.primary,
+  drawerBrandPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    flexShrink: 1,
+  },
+  drawerBrandLogo: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+  },
+  drawerBrandText: {
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    flexShrink: 1,
+  },
+  drawerCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  drawerLogoImg: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  drawerProfile: {
+    alignItems: "center",
+    marginTop: 4,
+    paddingHorizontal: 10,
   },
-  drawerLogoText: {
-    color: "#FFFFFF",
-    fontSize: 20,
-    fontWeight: "700",
+  drawerAvatarRing: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
   },
-  drawerSociety: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.text,
+  drawerProfileName: {
+    marginTop: 8,
+    fontSize: 16,
+    fontWeight: "800",
+    textAlign: "center",
   },
-  drawerUser: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    marginTop: 1,
-  },
-  drawerRole: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: COLORS.primary,
+  drawerProfileMeta: {
     marginTop: 2,
+    fontSize: 11.5,
+    fontWeight: "500",
+    opacity: 0.82,
+    textAlign: "center",
+  },
+  drawerBody: {
+    flex: 1,
+    marginTop: -22,
+    paddingTop: 4,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    overflow: "hidden",
   },
   drawerScroll: {
+    flex: 1,
+  },
+  drawerScrollContent: {
+    paddingTop: 2,
+    paddingBottom: 8,
+  },
+  drawerSection: {
+    paddingTop: 4,
+  },
+  drawerSectionTitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    paddingHorizontal: 22,
+    marginBottom: 2,
+  },
+  drawerList: {
     paddingHorizontal: 10,
-    paddingTop: 8,
-    paddingBottom: 16,
+    gap: 2,
   },
   drawerItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+    height: 40,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    marginBottom: 2,
+    borderRadius: 13,
   },
-  drawerItemActive: {
-    backgroundColor: COLORS.primarySubtle,
+  drawerItemPressed: {
+    opacity: 0.6,
   },
   drawerItemLabel: {
     flex: 1,
     fontSize: 14,
-    fontWeight: "500",
-    color: COLORS.text,
+    fontWeight: "600",
   },
   drawerItemLabelActive: {
-    color: COLORS.primary,
     fontWeight: "700",
   },
   activeDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: COLORS.primary,
   },
   drawerFooter: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    padding: 12,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
-  signOutBtn: {
+  drawerDivider: {
+    height: 1,
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  drawerSignOutRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: COLORS.dangerSubtle,
+    gap: 12,
+    height: 42,
+    paddingHorizontal: 8,
+    borderRadius: 12,
   },
-  signOutText: {
+  drawerSignOutText: {
     fontSize: 14,
     fontWeight: "600",
-    color: COLORS.danger,
+  },
+  drawerCommunityBtn: {
+    marginTop: 8,
+    height: 44,
+    borderRadius: 22,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+  },
+  drawerCommunityText: {
+    fontSize: 12.5,
+    fontWeight: "700",
   },
 });
