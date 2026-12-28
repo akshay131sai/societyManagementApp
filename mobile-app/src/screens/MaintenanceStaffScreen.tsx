@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -15,9 +14,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastWarning } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Page, Principal } from "../types";
+import { showConfirm } from "../services/confirm";
 
 export interface MaintenanceStaffMember {
   id: string;
@@ -145,26 +146,25 @@ export function MaintenanceStaffScreen({ principal }: { principal: Principal }) 
 
   const confirmDelete = (m: MaintenanceStaffMember) => {
     if (m.email.toLowerCase() === principal.email.toLowerCase()) {
-      Alert.alert("Not allowed", "You cannot delete your own account.");
+      toastWarning("Not allowed", "You cannot delete your own account.");
       return;
     }
-    Alert.alert(`Remove ${m.full_name}?`, "They will lose access and be removed from assignment lists.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/maintenance/staff/${m.id}`);
-              void load(true);
-            } catch (e) {
-              Alert.alert("Error", e instanceof ApiError ? e.message : "Could not delete staff member.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Remove ${m.full_name}?`,
+      message: "They will lose access and be removed from assignment lists.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/maintenance/staff/${m.id}`);
+            void load(true);
+          } catch (e) {
+            toastError("Error", e instanceof ApiError ? e.message : "Could not delete staff member.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   return (

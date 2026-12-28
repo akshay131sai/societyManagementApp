@@ -13,6 +13,7 @@ import {
 } from "@react-navigation/native";
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
+import { Root as PopupConfirmRoot } from "@sekizlipenguen/react-native-popup-confirm-toast";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,6 +25,7 @@ import {
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import ToastManager from "toastify-react-native";
 
 import { Avatar } from "./src/components/Avatar";
 import { ComingSoonScreen } from "./src/screens/ComingSoonScreen";
@@ -701,10 +703,10 @@ function MainApp() {
 
   if (!me) {
     return (
-      <SafeAreaView style={styles.flex}>
+      <View style={styles.flex}>
         <StatusBar style="dark" />
         <LoginScreen onSignedIn={(data) => setMe(data)} />
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -715,6 +717,7 @@ function MainApp() {
         <CommunityShell
           me={me}
           onBackToSociety={() => setAppMode("society")}
+          onSignOut={() => void handleSignOut()}
           onProfileUpdated={(patch) =>
             setMe((prev) =>
               prev ? { ...prev, principal: { ...prev.principal, ...patch } } : prev,
@@ -744,11 +747,33 @@ function MainApp() {
   );
 }
 
+const TOAST_ICONS = {
+  success: <Ionicons name="checkmark-circle" size={24} color="#16A34A" />,
+  error: <Ionicons name="alert-circle" size={24} color="#DC2626" />,
+  warn: <Ionicons name="warning" size={24} color="#D97706" />,
+  info: <Ionicons name="information-circle" size={24} color="#0284C7" />,
+  default: <Ionicons name="information-circle" size={24} color="#0284C7" />,
+};
+
+const TOAST_CLOSE_ICON = <Ionicons name="close" size={20} color="#64748B" />;
+
 export default function App() {
   return (
     <GestureHandlerRootView style={styles.flex}>
       <SafeAreaProvider>
-        <MainApp />
+        <PopupConfirmRoot>
+          <MainApp />
+          <ToastManager
+            icons={TOAST_ICONS}
+            closeIcon={TOAST_CLOSE_ICON}
+            position="top"
+            topOffset={54}
+            duration={3500}
+            animationStyle="fade"
+            showProgressBar
+            useModal
+          />
+        </PopupConfirmRoot>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

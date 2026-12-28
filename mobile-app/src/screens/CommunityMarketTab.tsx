@@ -3,7 +3,6 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -16,8 +15,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
+import { showConfirm } from "../services/confirm";
 
 const THEME = {
   bg: "#F5F3FF",
@@ -113,10 +114,7 @@ export function CommunityMarketTab() {
         });
         setListings(res);
       } catch (e) {
-        Alert.alert(
-          "Could not load marketplace",
-          e instanceof ApiError ? e.message : "Please try again.",
-        );
+        toastError("Could not load marketplace", e instanceof ApiError ? e.message : "Please try again.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -133,7 +131,7 @@ export function CommunityMarketTab() {
   const pickPhoto = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission required", "Allow photo library access to add an item photo.");
+      toastWarning("Permission required", "Allow photo library access to add an item photo.");
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -168,12 +166,12 @@ export function CommunityMarketTab() {
 
   const handlePublish = async () => {
     if (title.trim().length < 2) {
-      Alert.alert("Title required", "Enter a title for your item.");
+      toastWarning("Title required", "Enter a title for your item.");
       return;
     }
     const parsedPrice = Number(price.replace(/[^\d.]/g, "") || "0");
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      Alert.alert("Invalid price", "Enter a valid price or 0 for free.");
+      toastWarning("Invalid price", "Enter a valid price or 0 for free.");
       return;
     }
 
@@ -202,12 +200,9 @@ export function CommunityMarketTab() {
       });
       setSellOpen(false);
       await load(true);
-      Alert.alert("Listed!", "Your item is now live in the marketplace.");
+      toastSuccess("Listed!", "Your item is now live in the marketplace.");
     } catch (e) {
-      Alert.alert(
-        "Could not publish",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not publish", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setPublishing(false);
     }
@@ -220,29 +215,28 @@ export function CommunityMarketTab() {
       setSelected((prev) => (prev && prev.id === item.id ? { ...prev, status: nextStatus } : prev));
       await load(true);
     } catch (e) {
-      Alert.alert("Update failed", e instanceof ApiError ? e.message : "Please try again.");
+      toastError("Update failed", e instanceof ApiError ? e.message : "Please try again.");
     }
   };
 
   const handleDelete = (item: MarketListing) => {
-    Alert.alert("Delete listing", `Remove "${item.title}" from the marketplace?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/social/market/${item.id}`);
-              setSelected(null);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Delete failed", e instanceof ApiError ? e.message : "Please try again.");
-            }
-          })();
-        },
+    showConfirm({
+      title: "Delete listing",
+      message: `Remove "${item.title}" from the marketplace?`,
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/social/market/${item.id}`);
+            setSelected(null);
+            await load(true);
+          } catch (e) {
+            toastError("Delete failed", e instanceof ApiError ? e.message : "Please try again.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   return (

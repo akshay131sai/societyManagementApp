@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess } from "../services/toast";
 import { api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import { formatRole } from "../theme";
@@ -542,16 +542,10 @@ export function DashboardScreen({ me, onNavigate, onEnterCommunity }: DashboardS
                       fcm_project_id: string | null;
                     }>("/notifications/test-push", { target: "self" })
                     .then((res) =>
-                      Alert.alert(
-                        "Test Push Sent",
-                        `FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"}\nUsers: ${res.recipients} · Devices: ${res.devices_targeted}\nFCM sent: ${res.fcm_sent} · Expo sent: ${res.expo_sent} · Failed: ${res.failed}`,
-                      ),
+                      toastSuccess("Test Push Sent", `FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"}\nUsers: ${res.recipients} · Devices: ${res.devices_targeted}\nFCM sent: ${res.fcm_sent} · Expo sent: ${res.expo_sent} · Failed: ${res.failed}`),
                     )
                     .catch((e) =>
-                      Alert.alert(
-                        "Test Push Failed",
-                        e instanceof Error ? e.message : "Could not send test push.",
-                      ),
+                      toastError("Test Push Failed", e instanceof Error ? e.message : "Could not send test push."),
                     );
                 }}
                 styles={styles}

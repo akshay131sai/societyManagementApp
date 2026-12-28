@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 
 const THEME = {
@@ -63,10 +63,7 @@ export function CommunityNotificationsTab({
       setItems(res.items);
       setUnreadCount(res.unread_count);
     } catch (e) {
-      Alert.alert(
-        "Could not load notifications",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not load notifications", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);

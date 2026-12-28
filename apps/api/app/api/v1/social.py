@@ -949,6 +949,7 @@ async def upload_social_media(
 
     final_path = MEDIA_DIR / f"{file_id}{ext}"
     compressed = False
+    out_path: Path | None = None
 
     ffmpeg = shutil.which("ffmpeg")
     if compress and ffmpeg:
@@ -986,8 +987,12 @@ async def upload_social_media(
             compressed = False
 
     if not compressed:
+        # Discard any non-winning ffmpeg output first; `Path.rename` fails on
+        # Windows when the destination already exists.
+        if out_path is not None and out_path.exists():
+            out_path.unlink(missing_ok=True)
         if raw_path.exists():
-            raw_path.rename(final_path)
+            raw_path.replace(final_path)
 
     return ok(
         {

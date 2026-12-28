@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,9 +12,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { BillV2Record } from "../types";
+import { showConfirm } from "../services/confirm";
 
 function parseNumericValue(value: unknown): number | null {
   if (typeof value === "boolean" || value === null || value === undefined) return null;
@@ -101,24 +102,23 @@ export function BillsV2Screen() {
   }, [bills, search, selectedFormula]);
 
   const confirmDelete = (bill: BillV2Record) => {
-    Alert.alert(`Delete ${bill.bill_number}?`, "This removes the generated V2 bill.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/bill-builder-v2/bills/${bill.id}`);
-              setBills((prev) => prev.filter((b) => b.id !== bill.id));
-              if (selectedBill?.id === bill.id) setSelectedBill(null);
-            } catch (e) {
-              Alert.alert("Delete failed", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete ${bill.bill_number}?`,
+      message: "This removes the generated V2 bill.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/bill-builder-v2/bills/${bill.id}`);
+            setBills((prev) => prev.filter((b) => b.id !== bill.id));
+            if (selectedBill?.id === bill.id) setSelectedBill(null);
+          } catch (e) {
+            toastError("Delete failed", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   return (

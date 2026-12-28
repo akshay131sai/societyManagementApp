@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -14,6 +13,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Page, Principal } from "../types";
@@ -342,7 +342,7 @@ export function SecurityScreen({ principal }: { principal: Principal }) {
                           setSelected(null);
                           reloadAll();
                         } catch (e) {
-                          Alert.alert("Error", e instanceof ApiError ? e.message : "Could not update.");
+                          toastError("Error", e instanceof ApiError ? e.message : "Could not update.");
                         }
                       })();
                     }}
@@ -402,7 +402,7 @@ function ReportIncidentModal({
       });
       onSaved();
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not report incident.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not report incident.");
     } finally {
       setSaving(false);
     }

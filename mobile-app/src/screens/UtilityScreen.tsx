@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastSuccess } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type {
@@ -179,7 +179,7 @@ export function UtilityScreen({
         rows: filledRows,
       });
       setEntryOpen(false);
-      Alert.alert("Readings saved", `Recorded ${filledRows.length} reading(s).`);
+      toastSuccess("Readings saved", `Recorded ${filledRows.length} reading(s).`);
       await load(true);
     } catch (e) {
       setEntryError(e instanceof ApiError ? e.message : "Could not save readings.");

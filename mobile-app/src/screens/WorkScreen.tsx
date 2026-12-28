@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   Modal,
@@ -20,6 +19,7 @@ import {
   displayComplaintStatusLabel,
   formatComplaintPlace,
 } from "../components/ComplaintModals";
+import { toastError } from "../services/toast";
 import { ApiError, api, resolveMediaUrl } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Complaint, Page, Principal, WorkSummary, WorkTask } from "../types";
@@ -247,7 +247,7 @@ export function WorkScreen({
         await api.post(`/${department}/tasks/${task.id}/progress`, { status: nextStatus });
         reloadAll();
       } catch (e) {
-        Alert.alert("Error", e instanceof ApiError ? e.message : "Could not update task.");
+        toastError("Error", e instanceof ApiError ? e.message : "Could not update task.");
       }
     },
     [department, reloadAll],
@@ -258,7 +258,7 @@ export function WorkScreen({
       await api.post(`/${department}/schedules/generate`, {});
       reloadAll();
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not generate tasks.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not generate tasks.");
     }
   }, [department, reloadAll]);
 

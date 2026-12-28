@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,6 +15,7 @@ import {
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Flat, Page } from "../types";
+import { showConfirm } from "../services/confirm";
 
 type UtilityType = "WATER" | "ELECTRICITY" | "GAS";
 type SyncMode = "MANUAL" | "AUTO" | "HYBRID";
@@ -259,23 +259,22 @@ export function UtilityIntegrationsScreen() {
   };
 
   const deleteMeter = (id: string) => {
-    Alert.alert("Remove meter mapping?", "This disconnects the meter from the flat.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/utility-integrations/meters/${id}`);
-              setMeters((prev) => prev.filter((m) => m.id !== id));
-            } catch (e) {
-              setError(e instanceof ApiError ? e.message : "Could not delete mapping.");
-            }
-          })();
-        },
+    showConfirm({
+      title: "Remove meter mapping?",
+      message: "This disconnects the meter from the flat.",
+      confirmText: "Remove",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/utility-integrations/meters/${id}`);
+            setMeters((prev) => prev.filter((m) => m.id !== id));
+          } catch (e) {
+            setError(e instanceof ApiError ? e.message : "Could not delete mapping.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const tabMeters = meters.filter((m) => m.utility_type === active);

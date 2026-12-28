@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme } from "../ThemeContext";
 import type { ThemeSettings } from "../types";
@@ -65,9 +65,9 @@ export function AppearanceScreen() {
       });
       setForm(updated);
       setThemeFromApi(updated);
-      Alert.alert("Saved", "Appearance updated across web and mobile.");
+      toastSuccess("Saved", "Appearance updated across web and mobile.");
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not save theme.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not save theme.");
     } finally {
       setSaving(false);
     }
@@ -79,9 +79,9 @@ export function AppearanceScreen() {
       const updated = await api.post<ThemeSettings>("/theme/reset", {});
       setForm(updated);
       setThemeFromApi(updated);
-      Alert.alert("Reset", "Theme restored to defaults.");
+      toastSuccess("Reset", "Theme restored to defaults.");
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not reset theme.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not reset theme.");
     } finally {
       setSaving(false);
     }

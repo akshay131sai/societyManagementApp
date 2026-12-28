@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -14,9 +13,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Flat, Page, Pet, PetType, Principal } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const PET_TYPES: { value: PetType; label: string }[] = [
   { value: "DOG", label: "Dog" },
@@ -212,23 +213,22 @@ export function PetsScreen({ principal }: { principal: Principal }) {
 
   const handleRemove = useCallback(
     (pet: Pet) => {
-      Alert.alert("Remove pet?", `Remove ${pet.name} from Flat ${pet.flat_number ?? ""}?`, [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              try {
-                await api.delete(`/pets/${pet.id}`);
-                reloadAll();
-              } catch (e) {
-                Alert.alert("Error", e instanceof ApiError ? e.message : "Could not remove pet.");
-              }
-            })();
-          },
+      showConfirm({
+        title: "Remove pet?",
+        message: `Remove ${pet.name} from Flat ${pet.flat_number ?? ""}?`,
+        confirmText: "Remove",
+        destructive: true,
+        onConfirm: () => {
+          void (async () => {
+            try {
+              await api.delete(`/pets/${pet.id}`);
+              reloadAll();
+            } catch (e) {
+              toastError("Error", e instanceof ApiError ? e.message : "Could not remove pet.");
+            }
+          })();
         },
-      ]);
+      });
     },
     [reloadAll],
   );

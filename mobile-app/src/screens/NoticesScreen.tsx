@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -14,9 +13,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Page, Principal } from "../types";
+import { showConfirm } from "../services/confirm";
 
 interface Notice {
   id: string;
@@ -148,23 +149,22 @@ export function NoticesScreen({ principal }: { principal: Principal }) {
 
   const handleDelete = useCallback(
     (n: Notice) => {
-      Alert.alert("Delete notice?", n.title, [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              try {
-                await api.delete(`/notices/${n.id}`);
-                reload();
-              } catch (e) {
-                Alert.alert("Error", e instanceof ApiError ? e.message : "Could not delete notice.");
-              }
-            })();
-          },
+      showConfirm({
+        title: "Delete notice?",
+        message: n.title,
+        confirmText: "Delete",
+        destructive: true,
+        onConfirm: () => {
+          void (async () => {
+            try {
+              await api.delete(`/notices/${n.id}`);
+              reload();
+            } catch (e) {
+              toastError("Error", e instanceof ApiError ? e.message : "Could not delete notice.");
+            }
+          })();
         },
-      ]);
+      });
     },
     [reload],
   );
@@ -328,7 +328,7 @@ function CreateNoticeModal({
       });
       onSaved();
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not post notice.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not post notice.");
     } finally {
       setSaving(false);
     }

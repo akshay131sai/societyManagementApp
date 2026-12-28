@@ -8,7 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, "..");
 const envPath = path.join(appRoot, ".env");
 
-const LOCAL_API_ORIGIN = process.env.LOCAL_API_ORIGIN || "http://127.0.0.1:8001";
+const LOCAL_API_ORIGIN = process.env.LOCAL_API_ORIGIN || "http://127.0.0.1:8000";
 const EXPO_PORT = process.env.EXPO_PORT || "8081";
 const extraArgs = process.argv.slice(2);
 

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,8 +13,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { ApiError, api, resolveMediaUrl } from "../services/api";
+import { showConfirm } from "../services/confirm";
 
 const THEME = {
   bg: "#F5F3FF",
@@ -91,10 +92,7 @@ export function CommunityFriendsTab() {
       const res = await api.get<FriendsOverview>("/social/friends/overview");
       setData(res);
     } catch (e) {
-      Alert.alert(
-        "Could not load friends",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not load friends", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -121,10 +119,7 @@ export function CommunityFriendsTab() {
       const p = await api.get<PublicProfile>(`/social/profiles/${userId}`);
       setSelectedProfile(p);
     } catch (e) {
-      Alert.alert(
-        "Could not load profile",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not load profile", e instanceof ApiError ? e.message : "Please try again.");
       setSelectedProfile(null);
     } finally {
       setProfileLoading(false);
@@ -137,10 +132,7 @@ export function CommunityFriendsTab() {
       await api.post("/social/friends/request", { receiver_id: userId });
       await load(true);
     } catch (e) {
-      Alert.alert(
-        "Request failed",
-        e instanceof ApiError ? e.message : "Could not send friend request.",
-      );
+      toastError("Request failed", e instanceof ApiError ? e.message : "Could not send friend request.");
     } finally {
       setBusyId(null);
     }
@@ -152,39 +144,33 @@ export function CommunityFriendsTab() {
       await api.post(`/social/friends/${requestId}/respond`, { action });
       await load(true);
     } catch (e) {
-      Alert.alert(
-        "Action failed",
-        e instanceof ApiError ? e.message : "Could not update friend request.",
-      );
+      toastError("Action failed", e instanceof ApiError ? e.message : "Could not update friend request.");
     } finally {
       setBusyId(null);
     }
   };
 
   const handleRemoveOrCancel = (userId: string, name: string, label: string) => {
-    Alert.alert(label, `${label} ${name}?`, [
-      { text: "No", style: "cancel" },
-      {
-        text: "Yes",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            setBusyId(userId);
-            try {
-              await api.delete(`/social/friends/${userId}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert(
-                "Action failed",
-                e instanceof ApiError ? e.message : "Please try again.",
-              );
-            } finally {
-              setBusyId(null);
-            }
-          })();
-        },
+    showConfirm({
+      title: label,
+      message: `${label} ${name}?`,
+      confirmText: "Yes",
+      cancelText: "No",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          setBusyId(userId);
+          try {
+            await api.delete(`/social/friends/${userId}`);
+            await load(true);
+          } catch (e) {
+            toastError("Action failed", e instanceof ApiError ? e.message : "Please try again.");
+          } finally {
+            setBusyId(null);
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const filterList = useCallback(

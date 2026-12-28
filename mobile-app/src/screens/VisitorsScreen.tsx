@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -14,6 +13,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Page, Principal } from "../types";
@@ -207,7 +207,7 @@ export function VisitorsScreen({ principal }: { principal: Principal }) {
         }
         reloadAll();
       } catch (e) {
-        Alert.alert("Error", e instanceof ApiError ? e.message : "Action failed.");
+        toastError("Error", e instanceof ApiError ? e.message : "Action failed.");
       }
     },
     [reloadAll],
@@ -388,7 +388,7 @@ function PreApproveModal({
       });
       onSaved();
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not pre-approve visitor.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not pre-approve visitor.");
     } finally {
       setSaving(false);
     }

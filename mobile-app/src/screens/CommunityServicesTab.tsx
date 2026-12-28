@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import type { MeResponse } from "../types";
 
@@ -93,7 +93,7 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
       const res = await api.get<ServiceItem[]>("/service-requests");
       setServices(res);
     } catch (e) {
-      Alert.alert("Could not load services", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Could not load services", e instanceof ApiError ? e.message : "Try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -106,7 +106,7 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
 
   const handleCreate = async () => {
     if (title.trim().length < 2) {
-      Alert.alert("Title required", "Enter a title for the service request.");
+      toastWarning("Title required", "Enter a title for the service request.");
       return;
     }
     setSaving(true);
@@ -122,9 +122,9 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
       });
       setCreateOpen(false);
       await load(true);
-      Alert.alert("Created", "Upcoming service request added.");
+      toastSuccess("Created", "Upcoming service request added.");
     } catch (e) {
-      Alert.alert("Failed", e instanceof ApiError ? e.message : "Could not create service.");
+      toastError("Failed", e instanceof ApiError ? e.message : "Could not create service.");
     } finally {
       setSaving(false);
     }
@@ -133,10 +133,10 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
   const handleRequestSlot = async (svc: ServiceItem) => {
     try {
       await api.post(`/service-requests/${svc.id}/request`);
-      Alert.alert("Slot requested!", `You've requested a slot for ${svc.title}.`);
+      toastSuccess("Slot requested!", `You've requested a slot for ${svc.title}.`);
       await load(true);
     } catch (e) {
-      Alert.alert("Request failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Request failed", e instanceof ApiError ? e.message : "Try again.");
     }
   };
 
@@ -147,13 +147,13 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
     try {
       await api.post(`/service-requests/${svc.id}/respond`, { action });
       if (action === "CONTACT_ADMIN") {
-        Alert.alert("Admin notified", "The Society Admin has been notified that you want to discuss a better quote.");
+        toastSuccess("Admin notified", "The Society Admin has been notified that you want to discuss a better quote.");
       } else if (action === "CONFIRM") {
-        Alert.alert("Confirmed!", `Your slot for ${svc.title} is confirmed.`);
+        toastSuccess("Confirmed!", `Your slot for ${svc.title} is confirmed.`);
       }
       await load(true);
     } catch (e) {
-      Alert.alert("Failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Failed", e instanceof ApiError ? e.message : "Try again.");
     }
   };
 
@@ -161,7 +161,7 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
     if (!finalizeTarget) return;
     const price = Number(finalPriceInput || "0");
     if (!Number.isFinite(price) || price < 0) {
-      Alert.alert("Invalid price", "Enter a valid finalized amount.");
+      toastWarning("Invalid price", "Enter a valid finalized amount.");
       return;
     }
     setFinalizing(true);
@@ -172,9 +172,9 @@ export function CommunityServicesTab({ me }: { me: MeResponse }) {
       );
       setFinalizeTarget(null);
       await load(true);
-      Alert.alert("Finalized!", `Notified ${res.notified} resident(s) with the final rate.`);
+      toastSuccess("Finalized!", `Notified ${res.notified} resident(s) with the final rate.`);
     } catch (e) {
-      Alert.alert("Failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Failed", e instanceof ApiError ? e.message : "Try again.");
     } finally {
       setFinalizing(false);
     }

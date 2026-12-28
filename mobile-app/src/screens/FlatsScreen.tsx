@@ -3,7 +3,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -15,9 +14,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { occupancyMetaThemed, useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Block, Building, Flat, FlatBulkResult, Floor, Page, Principal } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const FLAT_TYPES_STORAGE_KEY = "nf.mobile.flat_types";
 const DEFAULT_FLAT_TYPES = ["1BHK", "2BHK", "3BHK", "4BHK", "PENTHOUSE", "STUDIO"];
@@ -228,24 +229,23 @@ export function FlatsScreen({ principal }: FlatsScreenProps) {
   };
 
   const confirmDeleteFlat = (flat: Flat) => {
-    Alert.alert(`Delete flat ${flat.flat_number}?`, "This action cannot be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/flats/${flat.id}`);
-              setSelectedFlat(null);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete flat ${flat.flat_number}?`,
+      message: "This action cannot be undone.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/flats/${flat.id}`);
+            setSelectedFlat(null);
+            await load(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const buildBulkBody = (dryRun: boolean) => ({
@@ -275,7 +275,7 @@ export function FlatsScreen({ principal }: FlatsScreenProps) {
       } else {
         setBulkOpen(false);
         setBgPreview(null);
-        Alert.alert("Flats created", `Created ${res.created} flat(s), skipped ${res.skipped}.`);
+        toastSuccess("Flats created", `Created ${res.created} flat(s), skipped ${res.skipped}.`);
         await load(true);
       }
     } catch (e) {
@@ -313,29 +313,24 @@ export function FlatsScreen({ principal }: FlatsScreenProps) {
   };
 
   const confirmBulkDelete = () => {
-    Alert.alert(
-      `Delete ${selectedIds.size} selected flat(s)?`,
-      "This action cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              try {
-                await Promise.all(Array.from(selectedIds).map((id) => api.delete(`/flats/${id}`)));
-                setSelectMode(false);
-                setSelectedIds(new Set());
-                await load(true);
-              } catch (e) {
-                Alert.alert("Delete failed", e instanceof ApiError ? e.message : "Request failed.");
-              }
-            })();
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: `Delete ${selectedIds.size} selected flat(s)?`,
+      message: "This action cannot be undone.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await Promise.all(Array.from(selectedIds).map((id) => api.delete(`/flats/${id}`)));
+            setSelectMode(false);
+            setSelectedIds(new Set());
+            await load(true);
+          } catch (e) {
+            toastError("Delete failed", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
+      },
+    });
   };
 
   const handleExportCsv = async () => {

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -20,6 +19,7 @@ import {
   displayComplaintStatusLabel,
   formatComplaintPlace,
 } from "../components/ComplaintModals";
+import { toastError } from "../services/toast";
 import { api, ApiError, resolveMediaUrl } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type {
@@ -32,6 +32,7 @@ import type {
   VaccinationListResponse,
   VaccinationRecord,
 } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const RELATIONSHIPS: { value: FamilyRelationship; label: string }[] = [
   { value: "SPOUSE", label: "Spouse" },
@@ -232,7 +233,7 @@ export function FamilyScreen() {
       await loadVaccinations(vacMember.id);
       await load(true);
     } catch (e) {
-      Alert.alert("Update failed", e instanceof ApiError ? e.message : "Request failed.");
+      toastError("Update failed", e instanceof ApiError ? e.message : "Request failed.");
     } finally {
       setSaving(false);
     }
@@ -240,24 +241,23 @@ export function FamilyScreen() {
 
   const deleteVac = (r: VaccinationRecord) => {
     if (!vacMember) return;
-    Alert.alert(`Delete ${r.vaccine_name}?`, "Remove this vaccination record.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/family-members/${vacMember.id}/vaccinations/${r.id}`);
-              await loadVaccinations(vacMember.id);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Delete failed", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete ${r.vaccine_name}?`,
+      message: "Remove this vaccination record.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/family-members/${vacMember.id}/vaccinations/${r.id}`);
+            await loadVaccinations(vacMember.id);
+            await load(true);
+          } catch (e) {
+            toastError("Delete failed", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const seedSchedule = async () => {
@@ -329,23 +329,22 @@ export function FamilyScreen() {
   };
 
   const confirmRemove = (m: FamilyMember) => {
-    Alert.alert(`Remove ${m.full_name}?`, "They will be removed from your household roster.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/family-members/${m.id}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Remove failed", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Remove ${m.full_name}?`,
+      message: "They will be removed from your household roster.",
+      confirmText: "Remove",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/family-members/${m.id}`);
+            await load(true);
+          } catch (e) {
+            toastError("Remove failed", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const openGrantAccess = (m: FamilyMember) => {
@@ -378,23 +377,22 @@ export function FamilyScreen() {
   };
 
   const confirmRevoke = (m: FamilyMember) => {
-    Alert.alert(`Revoke access for ${m.full_name}?`, "They will stay on the roster without a login.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Revoke",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/family-members/${m.id}/access`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Revoke failed", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Revoke access for ${m.full_name}?`,
+      message: "They will stay on the roster without a login.",
+      confirmText: "Revoke",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/family-members/${m.id}/access`);
+            await load(true);
+          } catch (e) {
+            toastError("Revoke failed", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const vacStatusStyle = (status: string) => {

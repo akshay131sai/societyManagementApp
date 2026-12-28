@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,9 +12,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Block, Building, Floor, Principal, StructureSummary } from "../types";
+import { showConfirm } from "../services/confirm";
 
 interface StructureScreenProps {
   onOpenFlats: () => void;
@@ -236,23 +237,22 @@ export function StructureScreen({ onOpenFlats, principal }: StructureScreenProps
   };
 
   const confirmDelete = (kind: "buildings" | "blocks" | "floors", id: string, label: string) => {
-    Alert.alert(`Delete ${label}?`, "This action cannot be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/${kind}/${id}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete ${label}?`,
+      message: "This action cannot be undone.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/${kind}/${id}`);
+            await load(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const formatFloorLabel = (fl: Floor) => {

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -15,6 +14,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type {
@@ -288,7 +288,7 @@ export function ParkingScreen({ principal }: { principal: Principal }) {
         message: [header, ...rows].join("\n"),
       });
     } catch (e) {
-      Alert.alert("Export failed", e instanceof Error ? e.message : "Could not export slots.");
+      toastError("Export failed", e instanceof Error ? e.message : "Could not export slots.");
     } finally {
       setExporting(false);
     }

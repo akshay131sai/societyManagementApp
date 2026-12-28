@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type {
@@ -28,6 +28,7 @@ import type {
   PreviewResult,
 } from "../types";
 import { readBaseRates } from "./BillingMasterScreen";
+import { showConfirm } from "../services/confirm";
 
 const FREQUENCIES: BillTemplate["frequency"][] = [
   "MONTHLY",
@@ -158,7 +159,7 @@ export function BillBuilderScreen({
       setPreview(null);
       setMode("editor");
     } catch (e) {
-      Alert.alert("Could not open template", e instanceof ApiError ? e.message : "Request failed.");
+      toastError("Could not open template", e instanceof ApiError ? e.message : "Request failed.");
     } finally {
       setLoading(false);
     }
@@ -253,23 +254,22 @@ export function BillBuilderScreen({
   };
 
   const deleteTemplate = (t: BillTemplate) => {
-    Alert.alert(`Delete "${t.name}"?`, "This removes the template.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/bill-templates/${t.id}`);
-              await loadList(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete "${t.name}"?`,
+      message: "This removes the template.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/bill-templates/${t.id}`);
+            await loadList(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const openGenerate = async (t: BillTemplate) => {
@@ -296,17 +296,16 @@ export function BillBuilderScreen({
         period_key: periodKey,
       });
       setGenTemplate(null);
-      Alert.alert(
+      toastSuccess(
         "Draft bills generated",
-        `Created ${run.bills_generated} draft bill(s) for ${run.period_label}. Publish them in Bills.`,
-        [
-          { text: "OK" },
-          ...(onOpenBills ? [{ text: "Open Bills", onPress: onOpenBills }] : []),
-        ],
+        `Created ${run.bills_generated} draft bill(s) for ${run.period_label}. Publish them in Bills.${
+          onOpenBills ? " Tap to open Bills." : ""
+        }`,
+        onOpenBills ? { onPress: onOpenBills } : undefined,
       );
       await loadList(true);
     } catch (e) {
-      Alert.alert("Generation failed", e instanceof ApiError ? e.message : "Request failed.");
+      toastError("Generation failed", e instanceof ApiError ? e.message : "Request failed.");
     } finally {
       setGenBusy(false);
     }

@@ -3,7 +3,6 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -14,6 +13,8 @@ import {
   View,
 } from "react-native";
 
+import { showActionSheet, type ActionSheetOption } from "../services/confirm";
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { api, ApiError, apiUpload, resolveMediaUrl } from "../services/api";
 import type { PushRegistrationStatus } from "../services/notifications";
@@ -105,7 +106,7 @@ export function ProfileScreen({
   const pickAndUpload = async (kind: "avatar" | "banner") => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission required", "Allow photo library access to upload an image.");
+      toastWarning("Permission required", "Allow photo library access to upload an image.");
       return;
     }
 
@@ -142,7 +143,7 @@ export function ProfileScreen({
         onProfileUpdated?.({ banner_url: res.banner_url });
       }
     } catch (e) {
-      Alert.alert("Upload failed", e instanceof ApiError ? e.message : "Could not upload image.");
+      toastError("Upload failed", e instanceof ApiError ? e.message : "Could not upload image.");
     } finally {
       setBusy(false);
     }
@@ -160,7 +161,7 @@ export function ProfileScreen({
         onProfileUpdated?.({ banner_url: null });
       }
     } catch (e) {
-      Alert.alert("Remove failed", e instanceof ApiError ? e.message : "Could not remove image.");
+      toastError("Remove failed", e instanceof ApiError ? e.message : "Could not remove image.");
     } finally {
       setBusy(false);
     }
@@ -169,18 +170,17 @@ export function ProfileScreen({
   const promptImageOptions = (kind: "avatar" | "banner") => {
     const hasCurrent = kind === "avatar" ? Boolean(principal.avatar_url) : Boolean(principal.banner_url);
     const label = kind === "avatar" ? "Profile Picture" : "Banner Image";
-    const buttons: { text: string; style?: "cancel" | "destructive" | "default"; onPress?: () => void }[] = [
+    const options: ActionSheetOption[] = [
       { text: hasCurrent ? "Change Photo" : "Upload Photo", onPress: () => void pickAndUpload(kind) },
     ];
     if (hasCurrent) {
-      buttons.push({
+      options.push({
         text: "Remove Photo",
-        style: "destructive",
+        destructive: true,
         onPress: () => void removeImage(kind),
       });
     }
-    buttons.push({ text: "Cancel", style: "cancel" });
-    Alert.alert(label, "Choose an option", buttons);
+    showActionSheet(label, "Choose an option", options);
   };
 
   const addInterest = (raw?: string) => {
@@ -257,12 +257,9 @@ export function ProfileScreen({
         fcm_configured: boolean;
         fcm_project_id: string | null;
       }>("/notifications/test-push", { target });
-      Alert.alert(
-        "Test Push Sent",
-        `FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"}\nUsers: ${res.recipients} · Devices: ${res.devices_targeted}\nFCM sent: ${res.fcm_sent} · Expo sent: ${res.expo_sent} · Failed: ${res.failed}`,
-      );
+      toastSuccess("Test Push Sent", `FCM: ${res.fcm_configured ? `Ready (${res.fcm_project_id})` : "Not configured"}\nUsers: ${res.recipients} · Devices: ${res.devices_targeted}\nFCM sent: ${res.fcm_sent} · Expo sent: ${res.expo_sent} · Failed: ${res.failed}`);
     } catch (e) {
-      Alert.alert("Failed", e instanceof ApiError ? e.message : "Could not send test push.");
+      toastError("Failed", e instanceof ApiError ? e.message : "Could not send test push.");
     } finally {
       setSendingTestPush(false);
     }
@@ -274,17 +271,11 @@ export function ProfileScreen({
       const res = await api.post<{ recipients: number }>(
         "/notifications/run-vaccination-reminders",
       );
-      Alert.alert(
-        "Vaccination Reminders Sent",
-        res.recipients > 0
+      toastSuccess("Vaccination Reminders Sent", res.recipients > 0
           ? `Sent overdue / due-soon alerts to ${res.recipients} flat admin(s).`
-          : "No infants have vaccinations overdue or due within 7 days right now.",
-      );
+          : "No infants have vaccinations overdue or due within 7 days right now.");
     } catch (e) {
-      Alert.alert(
-        "Failed",
-        e instanceof ApiError ? e.message : "Could not run vaccination reminders.",
-      );
+      toastError("Failed", e instanceof ApiError ? e.message : "Could not run vaccination reminders.");
     } finally {
       setRunningVaccines(false);
     }
@@ -306,10 +297,7 @@ export function ProfileScreen({
       setBroadcastOpen(false);
       setBroadcastTitle("");
       setBroadcastBody("");
-      Alert.alert(
-        "Broadcast Sent",
-        `Delivered push & in-app alert to ${res.recipients} member(s).`,
-      );
+      toastSuccess("Broadcast Sent", `Delivered push & in-app alert to ${res.recipients} member(s).`);
     } catch (e) {
       setBroadcastError(e instanceof ApiError ? e.message : "Could not send broadcast.");
     } finally {

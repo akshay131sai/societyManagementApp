@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { CommunityBuyingTab } from "./CommunityBuyingTab";
 import { CommunityEventsTab } from "./CommunityEventsTab";
@@ -28,6 +28,7 @@ import {
 } from "./CommunityProfileTab";
 import { ApiError, api } from "../services/api";
 import type { MeResponse, Principal } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const COMMUNITY_THEME = {
   bg: "#F5F3FF",
@@ -92,6 +93,7 @@ interface CommunityShellProps {
   me: MeResponse;
   onBackToSociety: () => void;
   onProfileUpdated?: (patch: Partial<Principal>) => void;
+  onSignOut?: () => void;
 }
 
 type CommunityTab =
@@ -153,6 +155,7 @@ export function CommunityShell({
   me,
   onBackToSociety,
   onProfileUpdated,
+  onSignOut,
 }: CommunityShellProps) {
   const [activeTab, setActiveTab] = useState<CommunityTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -192,10 +195,7 @@ export function CommunityShell({
       setGroups(groupsRes);
       setDirectory(membersRes);
     } catch (e) {
-      Alert.alert(
-        "Community unavailable",
-        e instanceof ApiError ? e.message : "Could not load community data.",
-      );
+      toastError("Community unavailable", e instanceof ApiError ? e.message : "Could not load community data.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -264,7 +264,7 @@ export function CommunityShell({
   const handleSaveGroup = async () => {
     const cleanName = groupName.trim();
     if (cleanName.length < 2) {
-      Alert.alert("Group name required", "Enter at least 2 characters for the group name.");
+      toastWarning("Group name required", "Enter at least 2 characters for the group name.");
       return;
     }
     setSaving(true);
@@ -276,12 +276,9 @@ export function CommunityShell({
       });
       setCreateOpen(false);
       await loadAll(true);
-      Alert.alert("Group saved", `"${cleanName}" has been created with ${selectedIds.length + 1} member(s).`);
+      toastSuccess("Group saved", `"${cleanName}" has been created with ${selectedIds.length + 1} member(s).`);
     } catch (e) {
-      Alert.alert(
-        "Could not create group",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not create group", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setSaving(false);
     }
@@ -294,10 +291,7 @@ export function CommunityShell({
       const full = await api.get<GroupDetail>(`/social/groups/${group.id}`);
       setDetail(full);
     } catch (e) {
-      Alert.alert(
-        "Could not open group",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not open group", e instanceof ApiError ? e.message : "Please try again.");
       setDetail(null);
     } finally {
       setDetailLoading(false);
@@ -316,68 +310,53 @@ export function CommunityShell({
       await openGroupDetail(detail);
       void loadAll(true);
     } catch (e) {
-      Alert.alert(
-        "Could not add members",
-        e instanceof ApiError ? e.message : "Please try again.",
-      );
+      toastError("Could not add members", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setAddingMembers(false);
     }
   };
 
   const handleRemoveMember = (groupId: string, userId: string, isSelf: boolean) => {
-    Alert.alert(
-      isSelf ? "Leave group" : "Remove member",
-      isSelf
+    showConfirm({
+      title: isSelf ? "Leave group" : "Remove member",
+      message: isSelf
         ? "Leave this group? You will no longer see its private content."
         : "Remove this person from the group?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: isSelf ? "Leave" : "Remove",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              try {
-                await api.delete(`/social/groups/${groupId}/members/${userId}`);
-                if (isSelf) setDetail(null);
-                else if (detail) await openGroupDetail(detail);
-                void loadAll(true);
-              } catch (e) {
-                Alert.alert(
-                  "Action failed",
-                  e instanceof ApiError ? e.message : "Please try again.",
-                );
-              }
-            })();
-          },
-        },
-      ],
-    );
+      confirmText: isSelf ? "Leave" : "Remove",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/social/groups/${groupId}/members/${userId}`);
+            if (isSelf) setDetail(null);
+            else if (detail) await openGroupDetail(detail);
+            void loadAll(true);
+          } catch (e) {
+            toastError("Action failed", e instanceof ApiError ? e.message : "Please try again.");
+          }
+        })();
+      },
+    });
   };
 
   const handleDeleteGroup = (groupId: string, name: string) => {
-    Alert.alert("Delete group", `Delete "${name}"?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/social/groups/${groupId}`);
-              setDetail(null);
-              void loadAll(true);
-            } catch (e) {
-              Alert.alert(
-                "Could not delete group",
-                e instanceof ApiError ? e.message : "Please try again.",
-              );
-            }
-          })();
-        },
+    showConfirm({
+      title: "Delete group",
+      message: `Delete "${name}"?`,
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/social/groups/${groupId}`);
+            setDetail(null);
+            void loadAll(true);
+          } catch (e) {
+            toastError("Could not delete group", e instanceof ApiError ? e.message : "Please try again.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const firstName = me.principal.display_name?.split(" ")[0] || "there";
@@ -688,6 +667,18 @@ export function CommunityShell({
                 <Ionicons name="business-outline" size={16} color={COMMUNITY_THEME.primary} />
                 <Text style={styles.switchBackText}>Society Team Management App</Text>
               </Pressable>
+              {onSignOut ? (
+                <Pressable
+                  style={styles.communitySignOutBtn}
+                  onPress={() => {
+                    setSidebarOpen(false);
+                    onSignOut();
+                  }}
+                >
+                  <Ionicons name="log-out-outline" size={19} color={COMMUNITY_THEME.danger} />
+                  <Text style={styles.communitySignOutText}>Log Out</Text>
+                </Pressable>
+              ) : null}
             </View>
           </SafeAreaView>
           <Pressable
@@ -1136,6 +1127,24 @@ const styles = StyleSheet.create({
     padding: 12,
     borderTopWidth: 1,
     borderTopColor: COMMUNITY_THEME.border,
+    gap: 10,
+  },
+  communitySignOutBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: COMMUNITY_THEME.dangerSubtle,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  communitySignOutText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: COMMUNITY_THEME.danger,
   },
   brandTitle: { fontSize: 19, fontWeight: "800", color: COMMUNITY_THEME.text },
   brandSub: { fontSize: 12, color: COMMUNITY_THEME.textMuted, marginTop: 1 },

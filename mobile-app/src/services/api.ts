@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { File as ExpoFile } from "expo-file-system";
 
 import type { ApiEnvelope } from "../types";
 
@@ -44,9 +45,12 @@ export function getApiBaseUrl(): string {
   return cachedBaseUrl;
 }
 
-export async function saveSessionEmail(email: string | null): Promise<void> {
+export async function saveSessionEmail(
+  email: string | null,
+  persist = true,
+): Promise<void> {
   cachedEmail = email ? email.trim().toLowerCase() : null;
-  if (cachedEmail) {
+  if (cachedEmail && persist) {
     await AsyncStorage.setItem(STORAGE_EMAIL_KEY, cachedEmail);
   } else {
     await AsyncStorage.removeItem(STORAGE_EMAIL_KEY);
@@ -60,8 +64,51 @@ export function getSessionEmail(): string | null {
 export function resolveMediaUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   if (/^https?:\/\//i.test(url)) return url;
-  const origin = cachedBaseUrl.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "");
-  return `${origin}${url.startsWith("/") ? "" : "/"}${url}`;
+  // Backend media paths are relative to the API base (e.g. "/social/media/x.jpg"
+  // lives at "/api/v1/social/media/x.jpg"), so keep the full base URL.
+  const base = cachedBaseUrl.replace(/\/+$/, "");
+  return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
+interface LegacyFilePart {
+  uri: string;
+  name?: string;
+  type?: string;
+}
+
+function isLegacyFilePart(value: unknown): value is LegacyFilePart {
+  if (typeof value !== "object" || value === null) return false;
+  const part = value as { uri?: unknown; bytes?: unknown };
+  return typeof part.uri === "string" && typeof part.bytes !== "function";
+}
+
+/**
+ * Expo SDK 58's global `fetch` is `expo/fetch`, whose multipart encoder only
+ * understands Blob/File parts with a `bytes()` method. React Native's legacy
+ * `{ uri, name, type }` file objects throw "Unsupported FormDataPart
+ * implementation", so convert them to expo-file-system `File`-backed blobs.
+ */
+function normalizeUploadFormData(formData: FormData): FormData {
+  if (typeof formData.entries !== "function") return formData;
+  const entries = Array.from(formData.entries());
+  if (!entries.some(([, value]) => isLegacyFilePart(value))) return formData;
+
+  const normalized = new FormData();
+  for (const [key, value] of entries) {
+    if (isLegacyFilePart(value)) {
+      const file = new ExpoFile(value.uri);
+      const part = {
+        name: value.name || file.name,
+        type: value.type || file.type || "application/octet-stream",
+        size: file.size,
+        bytes: () => file.bytes(),
+      };
+      normalized.append(key, part as unknown as Blob);
+    } else {
+      normalized.append(key, value as string | Blob);
+    }
+  }
+  return normalized;
 }
 
 export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
@@ -80,7 +127,7 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
   const res = await fetch(url, {
     method: "POST",
     headers,
-    body: formData,
+    body: normalizeUploadFormData(formData),
   });
 
   let payload: ApiEnvelope<T> | null = null;

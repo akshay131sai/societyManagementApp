@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type {
@@ -26,6 +26,7 @@ import type {
   SavedFormulaV2,
   UpcomingBillV2,
 } from "../types";
+import { showConfirm } from "../services/confirm";
 
 export function BillBuilderV2Screen({ onOpenBillsV2 }: { onOpenBillsV2?: () => void }) {
   const { theme } = useAppTheme();
@@ -136,23 +137,22 @@ export function BillBuilderV2Screen({ onOpenBillsV2 }: { onOpenBillsV2?: () => v
   };
 
   const deleteFormula = (f: SavedFormulaV2) => {
-    Alert.alert(`Delete "${f.name}"?`, "This removes the saved formula.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/bill-builder-v2/formulas/${f.id}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete "${f.name}"?`,
+      message: "This removes the saved formula.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/bill-builder-v2/formulas/${f.id}`);
+            await load(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const saveVariable = async () => {
@@ -181,23 +181,22 @@ export function BillBuilderV2Screen({ onOpenBillsV2 }: { onOpenBillsV2?: () => v
   };
 
   const deleteVariable = (v: CustomVarV2) => {
-    Alert.alert(`Delete "${v.label}"?`, "This removes the custom variable.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/bill-builder-v2/variables/${v.id}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete "${v.label}"?`,
+      message: "This removes the custom variable.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/bill-builder-v2/variables/${v.id}`);
+            await load(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const openLinking = async (f: SavedFormulaV2) => {
@@ -256,7 +255,7 @@ export function BillBuilderV2Screen({ onOpenBillsV2 }: { onOpenBillsV2?: () => v
       setLinks((prev) => prev.filter((l) => l.id !== linkId));
       await load(true);
     } catch (e) {
-      Alert.alert("Could not remove link", e instanceof ApiError ? e.message : "Request failed.");
+      toastError("Could not remove link", e instanceof ApiError ? e.message : "Request failed.");
     }
   };
 
@@ -264,16 +263,15 @@ export function BillBuilderV2Screen({ onOpenBillsV2 }: { onOpenBillsV2?: () => v
     setSaving(true);
     try {
       const created = await api.post<unknown[]>(`/bill-builder-v2/links/${linkId}/generate-bills`, {});
-      Alert.alert(
+      toastSuccess(
         "Bills generated",
-        `Generated ${Array.isArray(created) ? created.length : 0} bill(s) in Bills V2.`,
-        [
-          { text: "OK" },
-          ...(onOpenBillsV2 ? [{ text: "Open Bills V2", onPress: onOpenBillsV2 }] : []),
-        ],
+        `Generated ${Array.isArray(created) ? created.length : 0} bill(s) in Bills V2.${
+          onOpenBillsV2 ? " Tap to open Bills V2." : ""
+        }`,
+        onOpenBillsV2 ? { onPress: onOpenBillsV2 } : undefined,
       );
     } catch (e) {
-      Alert.alert("Generation failed", e instanceof ApiError ? e.message : "Request failed.");
+      toastError("Generation failed", e instanceof ApiError ? e.message : "Request failed.");
     } finally {
       setSaving(false);
     }

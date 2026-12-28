@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Page, Principal } from "../types";
@@ -254,10 +254,10 @@ function BookModal({
         start_time: startTime.trim(),
         end_time: endTime.trim(),
       });
-      Alert.alert("Booked", `Request sent for ${amenity.name}.`);
+      toastSuccess("Booked", `Request sent for ${amenity.name}.`);
       onBooked();
     } catch (e) {
-      Alert.alert("Could not book", e instanceof ApiError ? e.message : "Slot unavailable.");
+      toastError("Could not book", e instanceof ApiError ? e.message : "Slot unavailable.");
     } finally {
       setSaving(false);
     }

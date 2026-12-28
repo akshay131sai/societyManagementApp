@@ -3,7 +3,6 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Linking,
   Modal,
@@ -18,9 +17,11 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import type { MeResponse } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const THEME = {
   bg: "#F5F3FF",
@@ -118,10 +119,7 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
         const res = await api.get<PostItem[]>("/social/posts", { scope });
         setPosts(res);
       } catch (e) {
-        Alert.alert(
-          "Could not load posts",
-          e instanceof ApiError ? e.message : "Please try again.",
-        );
+        toastError("Could not load posts", e instanceof ApiError ? e.message : "Please try again.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -137,7 +135,7 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
   const pickMedia = async (kind: "image" | "video") => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission required", "Allow media library access to upload photos or videos.");
+      toastWarning("Permission required", "Allow media library access to upload photos or videos.");
       return;
     }
 
@@ -168,7 +166,7 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
 
   const handlePublish = async () => {
     if (!caption.trim() && !picked) {
-      Alert.alert("Empty post", "Write something or attach a photo/video.");
+      toastWarning("Empty post", "Write something or attach a photo/video.");
       return;
     }
     setPublishing(true);
@@ -212,9 +210,9 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
       setPicked(null);
       setVisibility("PUBLIC");
       await load(true);
-      Alert.alert("Published!", `Your post is now live.${compressionNote}`);
+      toastSuccess("Published!", `Your post is now live.${compressionNote}`);
     } catch (e) {
-      Alert.alert("Publish failed", e instanceof ApiError ? e.message : "Please try again.");
+      toastError("Publish failed", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setPublishing(false);
     }
@@ -245,23 +243,22 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
   };
 
   const handleDeletePost = (post: PostItem) => {
-    Alert.alert("Delete post", "Remove this post permanently?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/social/posts/${post.id}`);
-              setPosts((prev) => prev.filter((p) => p.id !== post.id));
-            } catch (e) {
-              Alert.alert("Delete failed", e instanceof ApiError ? e.message : "Try again.");
-            }
-          })();
-        },
+    showConfirm({
+      title: "Delete post",
+      message: "Remove this post permanently?",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/social/posts/${post.id}`);
+            setPosts((prev) => prev.filter((p) => p.id !== post.id));
+          } catch (e) {
+            toastError("Delete failed", e instanceof ApiError ? e.message : "Try again.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const openComments = async (post: PostItem) => {
@@ -273,7 +270,7 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
       const list = await api.get<CommentItem[]>(`/social/posts/${post.id}/comments`);
       setComments(list);
     } catch (e) {
-      Alert.alert("Could not load comments", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Could not load comments", e instanceof ApiError ? e.message : "Try again.");
     } finally {
       setCommentsLoading(false);
     }
@@ -295,7 +292,7 @@ export function CommunityPostsTab({ me }: { me: MeResponse }) {
         ),
       );
     } catch (e) {
-      Alert.alert("Comment failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Comment failed", e instanceof ApiError ? e.message : "Try again.");
     } finally {
       setSendingComment(false);
     }

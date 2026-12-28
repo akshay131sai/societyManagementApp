@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -14,9 +13,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Flat, Page, ParkingSlot, Principal, Vehicle, VehicleType } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const VEHICLE_TYPES: { value: VehicleType; label: string }[] = [
   { value: "FOUR_WHEELER", label: "Four wheeler" },
@@ -248,30 +249,22 @@ export function VehiclesScreen({ principal }: { principal: Principal }) {
 
   const handleRemove = useCallback(
     (v: Vehicle) => {
-      Alert.alert(
-        "Remove this vehicle?",
-        `${v.registration_number} will no longer be linked to ${v.flat_number ?? "this flat"}. Its registration becomes available again.`,
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Remove",
-            style: "destructive",
-            onPress: () => {
-              void (async () => {
-                try {
-                  await api.delete(`/vehicles/${v.id}`);
-                  reloadAll();
-                } catch (e) {
-                  Alert.alert(
-                    "Could not remove",
-                    e instanceof ApiError ? e.message : "Please try again.",
-                  );
-                }
-              })();
-            },
-          },
-        ],
-      );
+      showConfirm({
+        title: "Remove this vehicle?",
+        message: `${v.registration_number} will no longer be linked to ${v.flat_number ?? "this flat"}. Its registration becomes available again.`,
+        confirmText: "Remove",
+        destructive: true,
+        onConfirm: () => {
+          void (async () => {
+            try {
+              await api.delete(`/vehicles/${v.id}`);
+              reloadAll();
+            } catch (e) {
+              toastError("Could not remove", e instanceof ApiError ? e.message : "Please try again.");
+            }
+          })();
+        },
+      });
     },
     [reloadAll],
   );

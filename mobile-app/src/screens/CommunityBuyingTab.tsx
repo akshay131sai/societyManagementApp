@@ -3,7 +3,6 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -16,8 +15,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import type { MeResponse } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const THEME = {
   bg: "#F5F3FF",
@@ -134,7 +135,7 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
         const res = await api.get<BuyingCampaign[]>("/buying/campaigns", { bucket });
         setCampaigns(res);
       } catch (e) {
-        Alert.alert("Could not load campaigns", e instanceof ApiError ? e.message : "Try again.");
+        toastError("Could not load campaigns", e instanceof ApiError ? e.message : "Try again.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -183,10 +184,10 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
         quantity: qtyDraft[p.id] ?? 0,
       }));
       await api.post(`/buying/campaigns/${selected.id}/orders`, { items });
-      Alert.alert("Order saved!", "Your community buying quantities have been updated.");
+      toastSuccess("Order saved!", "Your community buying quantities have been updated.");
       await refreshSelected(selected.id);
     } catch (e) {
-      Alert.alert("Order failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Order failed", e instanceof ApiError ? e.message : "Try again.");
     } finally {
       setSubmittingOrder(false);
     }
@@ -203,31 +204,29 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
           `/buying/campaigns/${selected.id}/products/${product.id}/decide`,
           { decision },
         );
-        Alert.alert("Decision saved", `Notified ${res.notified} interested resident(s).`);
+        toastSuccess("Decision saved", `Notified ${res.notified} interested resident(s).`);
         await refreshSelected(selected.id);
       } catch (e) {
-        Alert.alert("Failed", e instanceof ApiError ? e.message : "Try again.");
+        toastError("Failed", e instanceof ApiError ? e.message : "Try again.");
       }
     };
 
     if (decision === "PROCEED_BELOW_THRESHOLD") {
-      Alert.alert(
-        "Below minimum threshold",
-        `Requested: ${product.requested_qty} ${product.price_unit}\nMinimum: ${product.min_quantity} ${product.price_unit}\n\nDo you want to proceed anyway?`,
-        [
-          { text: "Cancel", style: "cancel" },
-          { text: "Yes, Proceed", onPress: () => void run() },
-        ],
-      );
+      showConfirm({
+        title: "Below minimum threshold",
+        message: `Requested: ${product.requested_qty} ${product.price_unit}\nMinimum: ${product.min_quantity} ${product.price_unit}\n\nDo you want to proceed anyway?`,
+        confirmText: "Yes, Proceed",
+        onConfirm: () => void run(),
+      });
     } else if (decision === "CANCEL") {
-      Alert.alert(
-        `Cancel ${product.name}?`,
-        "Only residents who ordered this product will be notified.",
-        [
-          { text: "No", style: "cancel" },
-          { text: "Yes, Cancel Product", style: "destructive", onPress: () => void run() },
-        ],
-      );
+      showConfirm({
+        title: `Cancel ${product.name}?`,
+        message: "Only residents who ordered this product will be notified.",
+        confirmText: "Yes, Cancel Product",
+        cancelText: "No",
+        destructive: true,
+        onConfirm: () => void run(),
+      });
     } else {
       await run();
     }
@@ -239,7 +238,7 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
       await api.patch(`/buying/campaigns/${selected.id}/status`, { status });
       await refreshSelected(selected.id);
     } catch (e) {
-      Alert.alert("Update failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Update failed", e instanceof ApiError ? e.message : "Try again.");
     }
   };
 
@@ -249,7 +248,7 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
       await api.patch(`/buying/orders/${orderId}`, patch);
       await refreshSelected(selected.id);
     } catch (e) {
-      Alert.alert("Update failed", e instanceof ApiError ? e.message : "Try again.");
+      toastError("Update failed", e instanceof ApiError ? e.message : "Try again.");
     }
   };
 
@@ -281,7 +280,7 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
   const pickProdImage = async (idx: number) => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission required", "Allow photo library access.");
+      toastWarning("Permission required", "Allow photo library access.");
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -309,12 +308,12 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
 
   const handlePublishCampaign = async (publishNow: boolean) => {
     if (campTitle.trim().length < 2) {
-      Alert.alert("Title required", "Enter a campaign title.");
+      toastWarning("Title required", "Enter a campaign title.");
       return;
     }
     const validProds = draftProducts.filter((p) => p.name.trim().length >= 2 && Number(p.price) >= 0);
     if (validProds.length === 0) {
-      Alert.alert("Add a product", "Add at least one product with name and price.");
+      toastWarning("Add a product", "Add at least one product with name and price.");
       return;
     }
     setSavingCamp(true);
@@ -357,14 +356,11 @@ export function CommunityBuyingTab({ me }: { me: MeResponse }) {
       });
       setCreateOpen(false);
       await load(true);
-      Alert.alert(
-        publishNow ? "Published!" : "Draft saved",
-        publishNow
+      toastSuccess(publishNow ? "Published!" : "Draft saved", publishNow
           ? "All residents have been notified about the new Community Buying campaign."
-          : "Campaign saved as draft.",
-      );
+          : "Campaign saved as draft.");
     } catch (e) {
-      Alert.alert("Failed", e instanceof ApiError ? e.message : "Could not save campaign.");
+      toastError("Failed", e instanceof ApiError ? e.message : "Could not save campaign.");
     } finally {
       setSavingCamp(false);
     }

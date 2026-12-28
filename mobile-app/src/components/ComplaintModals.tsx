@@ -3,7 +3,6 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -14,9 +13,11 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { api, ApiError, resolveMediaUrl } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { Complaint, ComplaintDetail } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const CATEGORIES = [
   "PLUMBING",
@@ -104,7 +105,7 @@ export function RaiseComplaintModal({
   const openCamera = async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Camera permission needed", "Allow camera access to snap an issue photo.");
+      toastWarning("Camera permission needed", "Allow camera access to snap an issue photo.");
       return;
     }
     const res = await ImagePicker.launchCameraAsync({
@@ -121,7 +122,7 @@ export function RaiseComplaintModal({
   const openGallery = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Photo permission needed", "Allow photo library access to pick an image.");
+      toastWarning("Photo permission needed", "Allow photo library access to pick an image.");
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -145,7 +146,7 @@ export function RaiseComplaintModal({
     if (photo && !photo.base64) {
       const msg = "Photo could not be read from camera. Please retake or remove it.";
       setError(msg);
-      Alert.alert("Photo error", msg);
+      toastError("Photo error", msg);
       return;
     }
     const cleanTitle = title.trim() || cleanDesc.split("\n")[0].slice(0, 80);
@@ -163,14 +164,11 @@ export function RaiseComplaintModal({
         photo_filename: photo?.name ?? null,
       });
       onSaved();
-      Alert.alert(
-        "Complaint Submitted",
-        `${created?.ticket_number ? `Ticket ${created.ticket_number} has been raised` : "Your complaint has been raised"}${created?.photo_url ? " with photo attached." : "."}`,
-      );
+      toastSuccess("Complaint Submitted", `${created?.ticket_number ? `Ticket ${created.ticket_number} has been raised` : "Your complaint has been raised"}${created?.photo_url ? " with photo attached." : "."}`);
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : "Could not submit complaint.";
       setError(msg);
-      Alert.alert("Submission failed", msg);
+      toastError("Submission failed", msg);
     } finally {
       inFlightRef.current = false;
       setSaving(false);
@@ -378,7 +376,7 @@ export function ComplaintDetailModal({
       await loadDetail(complaint.id);
       onChanged();
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not update assignment.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not update assignment.");
     } finally {
       setBusy(false);
     }
@@ -394,7 +392,7 @@ export function ComplaintDetailModal({
   const transition = async (nextStatus: string) => {
     const needsNote = nextStatus === "RESOLVED" || nextStatus === "REJECTED";
     if (needsNote && !comment.trim()) {
-      Alert.alert("Note required", "Add a brief note describing what was done first.");
+      toastWarning("Note required", "Add a brief note describing what was done first.");
       return;
     }
     setBusy(true);
@@ -407,7 +405,7 @@ export function ComplaintDetailModal({
       await loadDetail(complaint.id);
       onChanged();
     } catch (e) {
-      Alert.alert("Could not update", e instanceof ApiError ? e.message : "Invalid transition.");
+      toastError("Could not update", e instanceof ApiError ? e.message : "Invalid transition.");
     } finally {
       setBusy(false);
     }
@@ -423,15 +421,12 @@ export function ComplaintDetailModal({
       setWorkNote("");
       await loadDetail(complaint.id);
       onChanged();
-      Alert.alert(
-        action === "START" ? "Work Started" : "Sent for Approval",
-        action === "START"
+      toastSuccess(action === "START" ? "Work Started" : "Sent for Approval", action === "START"
           ? "Work is in progress. Status stays PENDING until Maintenance Admin approves."
-          : "Work completed and sent to Maintenance Admin for review. Ticket stays PENDING until approved.",
-      );
+          : "Work completed and sent to Maintenance Admin for review. Ticket stays PENDING until approved.");
       void res;
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not update work status.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not update work status.");
     } finally {
       setBusy(false);
     }
@@ -447,14 +442,16 @@ export function ComplaintDetailModal({
       setWorkNote("");
       await loadDetail(complaint.id);
       onChanged();
-      Alert.alert(
-        decision === "APPROVE" ? "Complaint Resolved" : "Sent Back to Staff",
-        decision === "APPROVE"
-          ? "Approved and closed. This ticket now shows as RESOLVED everywhere."
-          : "Returned to maintenance staff for further work.",
-      );
+      if (decision === "APPROVE") {
+        toastSuccess(
+          "Complaint Resolved",
+          "Approved and closed. This ticket now shows as RESOLVED everywhere.",
+        );
+      } else {
+        toastWarning("Sent Back to Staff", "Returned to maintenance staff for further work.");
+      }
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not review work.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not review work.");
     } finally {
       setBusy(false);
     }
@@ -469,34 +466,33 @@ export function ComplaintDetailModal({
       await loadDetail(complaint.id);
       onChanged();
     } catch (e) {
-      Alert.alert("Error", e instanceof ApiError ? e.message : "Could not add comment.");
+      toastError("Error", e instanceof ApiError ? e.message : "Could not add comment.");
     } finally {
       setBusy(false);
     }
   };
 
   const removePhoto = () => {
-    Alert.alert("Delete photo?", "Remove this photo from the server and complaint.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            setBusy(true);
-            try {
-              await api.delete(`/complaints/${complaint.id}/photo`);
-              await loadDetail(complaint.id);
-              onChanged();
-            } catch (e) {
-              Alert.alert("Error", e instanceof ApiError ? e.message : "Could not delete photo.");
-            } finally {
-              setBusy(false);
-            }
-          })();
-        },
+    showConfirm({
+      title: "Delete photo?",
+      message: "Remove this photo from the server and complaint.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          setBusy(true);
+          try {
+            await api.delete(`/complaints/${complaint.id}/photo`);
+            await loadDetail(complaint.id);
+            onChanged();
+          } catch (e) {
+            toastError("Error", e instanceof ApiError ? e.message : "Could not delete photo.");
+          } finally {
+            setBusy(false);
+          }
+        })();
       },
-    ]);
+    });
   };
 
   return (

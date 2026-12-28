@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 
@@ -68,7 +68,7 @@ export function ReportsScreen() {
       const data = await api.get<ReportResult>(`/reports/${rep.key}`);
       setResult(data);
     } catch (e) {
-      Alert.alert("Could not load report", e instanceof ApiError ? e.message : "Error");
+      toastError("Could not load report", e instanceof ApiError ? e.message : "Error");
       setActive(null);
     } finally {
       setRunning(false);

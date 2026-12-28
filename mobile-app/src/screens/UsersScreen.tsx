@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,10 +12,12 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import { formatRole } from "../theme";
 import type { Page, Principal, Role, TenantUser } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const SCREEN_PERMISSIONS: { key: string; label: string; group: string }[] = [
   { key: "building.read", label: "Buildings / Structure", group: "Structure" },
@@ -196,23 +197,22 @@ export function UsersScreen({ principal }: UsersScreenProps) {
   };
 
   const confirmDeleteUser = (u: TenantUser) => {
-    Alert.alert(`Delete ${u.full_name}?`, "Their access will be removed immediately.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/users/${u.id}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete ${u.full_name}?`,
+      message: "Their access will be removed immediately.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/users/${u.id}`);
+            await load(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   const handleDirectPasswordReset = async () => {
@@ -313,23 +313,22 @@ export function UsersScreen({ principal }: UsersScreenProps) {
   };
 
   const confirmDeleteRole = (role: Role) => {
-    Alert.alert(`Delete role "${role.name || role.code}"?`, "This action cannot be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/roles/${role.id}`);
-              await load(true);
-            } catch (e) {
-              Alert.alert("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
-            }
-          })();
-        },
+    showConfirm({
+      title: `Delete role "${role.name || role.code}"?`,
+      message: "This action cannot be undone.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/roles/${role.id}`);
+            await load(true);
+          } catch (e) {
+            toastError("Could not delete", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   return (

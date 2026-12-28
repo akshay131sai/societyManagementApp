@@ -3,7 +3,6 @@ import * as ImagePicker from "expo-image-picker";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import type { MeResponse, Principal } from "../types";
@@ -114,10 +114,7 @@ export function CommunityProfileTab({
       onUpdated(updated);
     } catch (e) {
       if (prevProfile) onUpdated(prevProfile);
-      Alert.alert(
-        "Update failed",
-        e instanceof ApiError ? e.message : "Could not update permission.",
-      );
+      toastError("Update failed", e instanceof ApiError ? e.message : "Could not update permission.");
     } finally {
       setSavingPermKey(null);
     }
@@ -145,7 +142,7 @@ export function CommunityProfileTab({
   const handlePickAvatar = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission required", "Allow photo library access to upload a profile picture.");
+      toastWarning("Permission required", "Allow photo library access to upload a profile picture.");
       return;
     }
 
@@ -178,9 +175,9 @@ export function CommunityProfileTab({
       if (profile) {
         onUpdated({ ...profile, avatar_url: res.avatar_url });
       }
-      Alert.alert("Updated", "Profile picture updated.");
+      toastSuccess("Updated", "Profile picture updated.");
     } catch (e) {
-      Alert.alert("Upload failed", e instanceof ApiError ? e.message : "Could not upload image.");
+      toastError("Upload failed", e instanceof ApiError ? e.message : "Could not upload image.");
     } finally {
       setUploadingAvatar(false);
     }
@@ -195,7 +192,7 @@ export function CommunityProfileTab({
         onUpdated({ ...profile, avatar_url: null });
       }
     } catch (e) {
-      Alert.alert("Failed", e instanceof ApiError ? e.message : "Could not remove photo.");
+      toastError("Failed", e instanceof ApiError ? e.message : "Could not remove photo.");
     } finally {
       setUploadingAvatar(false);
     }
@@ -222,7 +219,7 @@ export function CommunityProfileTab({
   const handleSaveDetails = async () => {
     const cleanDob = dobInput.trim();
     if (cleanDob && !/^\d{4}-\d{2}-\d{2}$/.test(cleanDob)) {
-      Alert.alert("Invalid date", "Please enter Date of Birth in YYYY-MM-DD format (e.g. 1995-04-12).");
+      toastWarning("Invalid date", "Please enter Date of Birth in YYYY-MM-DD format (e.g. 1995-04-12).");
       return;
     }
 
@@ -243,9 +240,9 @@ export function CommunityProfileTab({
         interests: updated.interests ?? [],
       });
       setEditing(false);
-      Alert.alert("Profile saved", "Your basic details have been updated.");
+      toastSuccess("Profile saved", "Your basic details have been updated.");
     } catch (e) {
-      Alert.alert("Save failed", e instanceof ApiError ? e.message : "Could not save profile.");
+      toastError("Save failed", e instanceof ApiError ? e.message : "Could not save profile.");
     } finally {
       setSaving(false);
     }

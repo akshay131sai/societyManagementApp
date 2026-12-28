@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,6 +12,7 @@ import {
   View,
 } from "react-native";
 
+import { toastError } from "../services/toast";
 import { api, ApiError } from "../services/api";
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type {
@@ -25,6 +25,7 @@ import type {
   PaymentMethod,
   Principal,
 } from "../types";
+import { showConfirm } from "../services/confirm";
 
 const PAYMENT_METHODS: PaymentMethod[] = [
   "UPI",
@@ -110,7 +111,7 @@ export function BillsScreen({ principal }: { principal: Principal }) {
       const d = await api.get<BillDetail>(`/billing/bills/${billId}`);
       setDetailBill(d);
     } catch (e) {
-      Alert.alert("Could not load bill", e instanceof ApiError ? e.message : "Request failed.");
+      toastError("Could not load bill", e instanceof ApiError ? e.message : "Request failed.");
     } finally {
       setDetailLoading(false);
     }
@@ -128,26 +129,21 @@ export function BillsScreen({ principal }: { principal: Principal }) {
   };
 
   const publishRun = (run: BillingRun) => {
-    Alert.alert(
-      `Publish ${run.bills_generated} bill(s)?`,
-      `${run.template_name ?? "Billing run"} · ${run.period_label}. Publishing is irreversible.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Publish",
-          onPress: () => {
-            void (async () => {
-              try {
-                await api.post(`/billing/runs/${run.id}/publish`);
-                await load(true);
-              } catch (e) {
-                Alert.alert("Publish failed", e instanceof ApiError ? e.message : "Request failed.");
-              }
-            })();
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: `Publish ${run.bills_generated} bill(s)?`,
+      message: `${run.template_name ?? "Billing run"} · ${run.period_label}. Publishing is irreversible.`,
+      confirmText: "Publish",
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.post(`/billing/runs/${run.id}/publish`);
+            await load(true);
+          } catch (e) {
+            toastError("Publish failed", e instanceof ApiError ? e.message : "Request failed.");
+          }
+        })();
+      },
+    });
   };
 
   const openPayment = (bill: Bill) => {

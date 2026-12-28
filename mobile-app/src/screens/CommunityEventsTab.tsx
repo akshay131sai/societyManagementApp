@@ -1,11 +1,14 @@
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,8 +19,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
+import { showConfirm } from "../services/confirm";
 
 const THEME = {
   bg: "#F5F3FF",
@@ -68,6 +73,31 @@ interface GroupSummary {
 
 type EventScope = "all" | "public" | "invited";
 
+/** API payload format: YYYY-MM-DD (local calendar date). */
+function toIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function formatDisplayDate(date: Date): string {
+  return date.toLocaleDateString(undefined, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** Human-readable 12-hour time, e.g. 06:30 PM. */
+function formatTime(date: Date): string {
+  const hours24 = date.getHours();
+  const suffix = hours24 >= 12 ? "PM" : "AM";
+  const hours = hours24 % 12 || 12;
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${String(hours).padStart(2, "0")}:${minutes} ${suffix}`;
+}
+
 export function CommunityEventsTab() {
   const [scope, setScope] = useState<EventScope>("all");
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -81,8 +111,10 @@ export function CommunityEventsTab() {
   const [createOpen, setCreateOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [eventDate, setEventDate] = useState("");
-  const [eventTime, setEventTime] = useState("");
+  const [eventDate, setEventDate] = useState<Date | null>(null);
+  const [eventTime, setEventTime] = useState<Date | null>(null);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
   const [location, setLocation] = useState("");
   const [pickedImage, setPickedImage] = useState<{ uri: string; name: string; type: string } | null>(null);
   const [visibility, setVisibility] = useState<"PUBLIC" | "PRIVATE">("PUBLIC");
@@ -105,10 +137,7 @@ export function CommunityEventsTab() {
         const res = await api.get<EventItem[]>("/social/events", { scope });
         setEvents(res);
       } catch (e) {
-        Alert.alert(
-          "Could not load events",
-          e instanceof ApiError ? e.message : "Please try again.",
-        );
+        toastError("Could not load events", e instanceof ApiError ? e.message : "Please try again.");
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -149,7 +178,7 @@ export function CommunityEventsTab() {
   const pickEventImage = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert("Permission required", "Allow photo library access to upload an event image.");
+      toastWarning("Permission required", "Allow photo library access to upload an event image.");
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -170,11 +199,32 @@ export function CommunityEventsTab() {
     });
   };
 
+  const handleDateChange = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === "android") {
+      // Android's native dialog reports dismissal or selection via event.type.
+      setDatePickerOpen(false);
+      if (event.type === "set" && selected) setEventDate(selected);
+      return;
+    }
+    if (selected) setEventDate(selected);
+  };
+
+  const handleTimeChange = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === "android") {
+      setTimePickerOpen(false);
+      if (event.type === "set" && selected) setEventTime(selected);
+      return;
+    }
+    if (selected) setEventTime(selected);
+  };
+
   const openCreate = () => {
     setTitle("");
     setDescription("");
-    setEventDate("");
-    setEventTime("");
+    setEventDate(null);
+    setEventTime(null);
+    setDatePickerOpen(false);
+    setTimePickerOpen(false);
     setLocation("");
     setPickedImage(null);
     setVisibility("PUBLIC");
@@ -187,7 +237,11 @@ export function CommunityEventsTab() {
 
   const handleCreate = async () => {
     if (title.trim().length < 2) {
-      Alert.alert("Title required", "Enter a name for the event.");
+      toastWarning("Title required", "Enter a name for the event.");
+      return;
+    }
+    if (!eventDate) {
+      toastWarning("Date required", "Select a date for the event.");
       return;
     }
     setCreating(true);
@@ -208,8 +262,8 @@ export function CommunityEventsTab() {
       const res = await api.post<{ invited_count: number }>("/social/events", {
         title: title.trim(),
         description: description.trim() || null,
-        event_date: eventDate.trim(),
-        event_time: eventTime.trim(),
+        event_date: toIsoDate(eventDate),
+        event_time: eventTime ? formatTime(eventTime) : "",
         location: location.trim() || null,
         image_url: imageUrl,
         visibility,
@@ -218,14 +272,11 @@ export function CommunityEventsTab() {
       });
       setCreateOpen(false);
       await loadEvents(true);
-      Alert.alert(
-        "Event created!",
-        res.invited_count > 0
+      toastSuccess("Event created!", res.invited_count > 0
           ? `Sent ${res.invited_count} invitation notification(s).`
-          : "Your event is now live.",
-      );
+          : "Your event is now live.");
     } catch (e) {
-      Alert.alert("Create failed", e instanceof ApiError ? e.message : "Please try again.");
+      toastError("Create failed", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setCreating(false);
     }
@@ -242,7 +293,7 @@ export function CommunityEventsTab() {
   const handleSendInvites = async () => {
     if (!inviteEvent) return;
     if (inviteUserIds.length === 0 && inviteGroupIds.length === 0) {
-      Alert.alert("Select invitees", "Choose at least one person or group to invite.");
+      toastWarning("Select invitees", "Choose at least one person or group to invite.");
       return;
     }
     setInviting(true);
@@ -253,9 +304,9 @@ export function CommunityEventsTab() {
       );
       setInviteEvent(null);
       await loadEvents(true);
-      Alert.alert("Invitations sent!", `Notified ${res.invited_count} member(s).`);
+      toastSuccess("Invitations sent!", `Notified ${res.invited_count} member(s).`);
     } catch (e) {
-      Alert.alert("Invite failed", e instanceof ApiError ? e.message : "Please try again.");
+      toastError("Invite failed", e instanceof ApiError ? e.message : "Please try again.");
     } finally {
       setInviting(false);
     }
@@ -271,23 +322,22 @@ export function CommunityEventsTab() {
   };
 
   const handleDelete = (ev: EventItem) => {
-    Alert.alert("Delete event", `Delete "${ev.title}"?`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          void (async () => {
-            try {
-              await api.delete(`/social/events/${ev.id}`);
-              await loadEvents(true);
-            } catch (e) {
-              Alert.alert("Delete failed", e instanceof ApiError ? e.message : "Try again.");
-            }
-          })();
-        },
+    showConfirm({
+      title: "Delete event",
+      message: `Delete "${ev.title}"?`,
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await api.delete(`/social/events/${ev.id}`);
+            await loadEvents(true);
+          } catch (e) {
+            toastError("Delete failed", e instanceof ApiError ? e.message : "Try again.");
+          }
+        })();
       },
-    ]);
+    });
   };
 
   return (
@@ -516,26 +566,110 @@ export function CommunityEventsTab() {
 
             <View style={{ flexDirection: "row", gap: 10 }}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
-                <TextInput
-                  style={styles.input}
-                  value={eventDate}
-                  onChangeText={setEventDate}
-                  placeholder="2026-12-31"
-                  placeholderTextColor={THEME.textMuted}
-                />
+                <Text style={styles.label}>Date *</Text>
+                <Pressable
+                  style={styles.dateField}
+                  onPress={() => {
+                    setTimePickerOpen(false);
+                    setDatePickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Select event date"
+                >
+                  <Ionicons name="calendar-outline" size={18} color={THEME.primary} />
+                  <Text
+                    style={[
+                      styles.dateFieldText,
+                      !eventDate && { color: THEME.textMuted },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {eventDate ? formatDisplayDate(eventDate) : "Select date"}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color={THEME.textMuted} />
+                </Pressable>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.label}>Time</Text>
-                <TextInput
-                  style={styles.input}
-                  value={eventTime}
-                  onChangeText={setEventTime}
-                  placeholder="06:30 PM"
-                  placeholderTextColor={THEME.textMuted}
-                />
+                <Pressable
+                  style={styles.dateField}
+                  onPress={() => {
+                    setDatePickerOpen(false);
+                    setTimePickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Select event time"
+                >
+                  <Ionicons name="time-outline" size={18} color={THEME.primary} />
+                  <Text
+                    style={[
+                      styles.dateFieldText,
+                      !eventTime && { color: THEME.textMuted },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {eventTime ? formatTime(eventTime) : "Select time"}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color={THEME.textMuted} />
+                </Pressable>
               </View>
             </View>
+
+            {Platform.OS === "ios" && datePickerOpen ? (
+              <View style={styles.iosDatePickerCard}>
+                <DateTimePicker
+                  value={eventDate ?? new Date()}
+                  mode="date"
+                  display="spinner"
+                  themeVariant="light"
+                  onChange={handleDateChange}
+                />
+                <Pressable
+                  style={styles.iosDateDoneBtn}
+                  onPress={() => setDatePickerOpen(false)}
+                >
+                  <Text style={styles.iosDateDoneText}>Done</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {Platform.OS === "ios" && timePickerOpen ? (
+              <View style={styles.iosDatePickerCard}>
+                <DateTimePicker
+                  value={eventTime ?? new Date()}
+                  mode="time"
+                  display="spinner"
+                  is24Hour={false}
+                  themeVariant="light"
+                  onChange={handleTimeChange}
+                />
+                <Pressable
+                  style={styles.iosDateDoneBtn}
+                  onPress={() => setTimePickerOpen(false)}
+                >
+                  <Text style={styles.iosDateDoneText}>Done</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {Platform.OS === "android" && datePickerOpen ? (
+              <DateTimePicker
+                value={eventDate ?? new Date()}
+                mode="date"
+                display="default"
+                onChange={handleDateChange}
+              />
+            ) : null}
+
+            {Platform.OS === "android" && timePickerOpen ? (
+              <DateTimePicker
+                value={eventTime ?? new Date()}
+                mode="time"
+                display="default"
+                is24Hour={false}
+                onChange={handleTimeChange}
+              />
+            ) : null}
 
             <Text style={styles.label}>Location (optional)</Text>
             <TextInput
@@ -896,6 +1030,43 @@ const styles = StyleSheet.create({
     height: 44,
     fontSize: 14,
     color: THEME.text,
+  },
+  dateField: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  dateFieldText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    color: THEME.text,
+  },
+  iosDatePickerCard: {
+    marginTop: 10,
+    backgroundColor: THEME.surface,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  iosDateDoneBtn: {
+    alignSelf: "flex-end",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: THEME.border,
+  },
+  iosDateDoneText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: THEME.primary,
   },
   visChip: {
     flexDirection: "row",

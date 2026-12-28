@@ -48,6 +48,8 @@ function SidebarContent({
   const society = useAppSelector((s) => s.auth.society);
   const principal = useAppSelector((s) => s.auth.principal);
   const logoUrl = useAppSelector((s) => s.theme.config.logoUrl);
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
 
   const title = principal?.is_super_admin ? "NestFlow" : (society?.name ?? "NestFlow");
   const isFlatAdmin = Boolean(
@@ -171,6 +173,20 @@ function SidebarContent({
           >
             NestFlow · v0.1.0
           </p>
+        )}
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={async () => {
+              onNavigate();
+              await dispatch(signOut());
+              navigate("/login", { replace: true });
+            }}
+            className="mt-3 flex w-full items-center gap-3 rounded-full px-3.5 py-2.5 text-sm font-medium text-[var(--nf-danger)] transition-colors hover:bg-[var(--nf-danger-subtle)]"
+          >
+            <LogOut className="size-[18px] shrink-0" aria-hidden />
+            <span>Log out</span>
+          </button>
         )}
       </div>
     </div>

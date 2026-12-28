@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -14,6 +13,7 @@ import {
 
 import { useAppTheme, type ResolvedTheme } from "../ThemeContext";
 import type { BaseRate } from "../types";
+import { showConfirm } from "../services/confirm";
 
 export const BASE_RATES_STORAGE_KEY = "nf.billing.base_rates";
 
@@ -117,24 +117,19 @@ export function BillingMasterScreen({ onOpenBillBuilder }: { onOpenBillBuilder?:
   };
 
   const confirmDelete = (rate: BaseRate) => {
-    Alert.alert(
-      `Delete "${rate.name}"?`,
-      "Existing bill templates keep the amount already saved on them.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              const next = rates.filter((r) => r.id !== rate.id);
-              setRates(next);
-              await saveBaseRates(next);
-            })();
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: `Delete "${rate.name}"?`,
+      message: "Existing bill templates keep the amount already saved on them.",
+      confirmText: "Delete",
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          const next = rates.filter((r) => r.id !== rate.id);
+          setRates(next);
+          await saveBaseRates(next);
+        })();
+      },
+    });
   };
 
   return (
