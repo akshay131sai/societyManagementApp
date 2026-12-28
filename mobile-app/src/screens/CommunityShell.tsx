@@ -698,14 +698,12 @@ export function CommunityShell({
               styles.sidebarPanelWrap,
               {
                 width: sidebarWidth,
-                top: insets.top + 10,
-                bottom: insets.bottom + 10,
                 transform: [{ translateX: sidebarTranslateX }],
               },
             ]}
           >
             <View style={styles.sidebarCard}>
-              <View style={styles.sidebarHero}>
+              <View style={[styles.sidebarHero, { paddingTop: insets.top + 12 }]}>
                 <View pointerEvents="none" style={styles.sidebarHeroOrbLarge} />
                 <View pointerEvents="none" style={styles.sidebarHeroOrbSmall} />
 
@@ -792,7 +790,7 @@ export function CommunityShell({
                   ))}
                 </ScrollView>
 
-                <View style={styles.sidebarFooter}>
+                <View style={[styles.sidebarFooter, { paddingBottom: insets.bottom + 12 }]}>
                   {onSignOut ? (
                     <>
                       <View style={styles.sidebarDivider} />
@@ -1202,6 +1200,8 @@ const styles = StyleSheet.create({
   },
   sidebarPanelWrap: {
     position: "absolute",
+    top: 0,
+    bottom: 0,
     left: 12,
     borderRadius: 28,
     backgroundColor: COMMUNITY_THEME.surface,
