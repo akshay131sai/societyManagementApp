@@ -35,6 +35,7 @@ import { BillingMasterScreen } from "./src/screens/BillingMasterScreen";
 import { BillsScreen } from "./src/screens/BillsScreen";
 import { BillsV2Screen } from "./src/screens/BillsV2Screen";
 import { ComplaintsScreen } from "./src/screens/ComplaintsScreen";
+import { CommunityShell } from "./src/screens/CommunityShell";
 import { DashboardScreen, type TabKey } from "./src/screens/DashboardScreen";
 import { FamilyScreen } from "./src/screens/FamilyScreen";
 import { FlatsScreen } from "./src/screens/FlatsScreen";
@@ -285,6 +286,7 @@ function AuthenticatedDrawer({
   me,
   onSignOut,
   onProfileUpdated,
+  onEnterCommunity,
   pushStatus,
   pushMessage,
   onRefreshPush,
@@ -292,6 +294,7 @@ function AuthenticatedDrawer({
   me: MeResponse;
   onSignOut: () => void;
   onProfileUpdated: (patch: Partial<MeResponse["principal"]>) => void;
+  onEnterCommunity: () => void;
   pushStatus: PushRegistrationStatus;
   pushMessage?: string;
   onRefreshPush: () => Promise<void>;
@@ -445,6 +448,7 @@ function AuthenticatedDrawer({
                   <DashboardScreen
                     me={me}
                     onNavigate={(tab) => navigation.navigate(mapTabKeyToRoute(tab))}
+                    onEnterCommunity={onEnterCommunity}
                   />
                 );
               }
@@ -609,6 +613,7 @@ function ThemedAuthenticatedShell({
   me,
   onSignOut,
   onProfileUpdated,
+  onEnterCommunity,
   pushStatus,
   pushMessage,
   onRefreshPush,
@@ -616,6 +621,7 @@ function ThemedAuthenticatedShell({
   me: MeResponse;
   onSignOut: () => void;
   onProfileUpdated: (patch: Partial<MeResponse["principal"]>) => void;
+  onEnterCommunity: () => void;
   pushStatus: PushRegistrationStatus;
   pushMessage?: string;
   onRefreshPush: () => Promise<void>;
@@ -628,6 +634,7 @@ function ThemedAuthenticatedShell({
         me={me}
         onSignOut={onSignOut}
         onProfileUpdated={onProfileUpdated}
+        onEnterCommunity={onEnterCommunity}
         pushStatus={pushStatus}
         pushMessage={pushMessage}
         onRefreshPush={onRefreshPush}
@@ -639,6 +646,7 @@ function ThemedAuthenticatedShell({
 function MainApp() {
   const [booting, setBooting] = useState(true);
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [appMode, setAppMode] = useState<"society" | "community">("society");
   const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>("undetermined");
   const [pushMessage, setPushMessage] = useState<string | undefined>(undefined);
   const pushTokenRef = useRef<string | null>(null);
@@ -678,6 +686,7 @@ function MainApp() {
     await unregisterPushTokenAsync(pushTokenRef.current);
     pushTokenRef.current = null;
     await saveSessionEmail(null);
+    setAppMode("society");
     setMe(null);
   };
 
@@ -699,11 +708,29 @@ function MainApp() {
     );
   }
 
+  if (appMode === "community") {
+    return (
+      <View style={styles.flex}>
+        <StatusBar style="dark" />
+        <CommunityShell
+          me={me}
+          onBackToSociety={() => setAppMode("society")}
+          onProfileUpdated={(patch) =>
+            setMe((prev) =>
+              prev ? { ...prev, principal: { ...prev.principal, ...patch } } : prev,
+            )
+          }
+        />
+      </View>
+    );
+  }
+
   return (
     <AppThemeProvider key={me.society?.id ?? me.principal.id} initialTheme={me.theme}>
       <ThemedAuthenticatedShell
         me={me}
         onSignOut={() => void handleSignOut()}
+        onEnterCommunity={() => setAppMode("community")}
         onProfileUpdated={(patch) =>
           setMe((prev) =>
             prev ? { ...prev, principal: { ...prev.principal, ...patch } } : prev,

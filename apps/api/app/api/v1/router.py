@@ -9,12 +9,15 @@ from fastapi import APIRouter
 from app.api.v1 import (
     auth,
     billing,
+    buying,
     community,
     health,
     notifications,
     operations,
     platform,
     reports,
+    services_req,
+    social,
     society,
     structure,
     utilities,
@@ -33,5 +36,8 @@ api_router.include_router(utilities.router)
 api_router.include_router(utility_integrations.router)
 api_router.include_router(operations.router)
 api_router.include_router(community.router)
+api_router.include_router(buying.router)
+api_router.include_router(services_req.router)
+api_router.include_router(social.router)
 api_router.include_router(notifications.router)
 api_router.include_router(reports.router)

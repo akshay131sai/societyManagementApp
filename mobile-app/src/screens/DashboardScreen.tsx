@@ -32,6 +32,7 @@ export type TabKey =
 interface DashboardScreenProps {
   me: MeResponse;
   onNavigate: (tab: TabKey) => void;
+  onEnterCommunity?: () => void;
 }
 
 const RESIDENT_ROLES = new Set(["FLAT_OWNER", "FLAT_CO_ADMIN", "FLAT_MEMBER", "FLAT_CHILD"]);
@@ -54,7 +55,7 @@ function money(val: string | number | null | undefined): string {
   return `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
-export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
+export function DashboardScreen({ me, onNavigate, onEnterCommunity }: DashboardScreenProps) {
   const { theme } = useAppTheme();
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const isResident = useMemo(() => isResidentPrincipal(me), [me]);
@@ -124,6 +125,13 @@ export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
               ? `${flat.flat_number}${flat.building_name ? ` · ${flat.building_name}` : ""}${society ? ` · ${society.name}` : ""}`
               : society?.name ?? "Your flat at a glance"}
           </Text>
+          {onEnterCommunity ? (
+            <Pressable style={styles.communityBtn} onPress={onEnterCommunity}>
+              <Ionicons name="sparkles" size={17} color="#FFFFFF" />
+              <Text style={styles.communityBtnText}>Community</Text>
+              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+            </Pressable>
+          ) : null}
         </View>
 
         {loading ? (
@@ -394,6 +402,13 @@ export function DashboardScreen({ me, onNavigate }: DashboardScreenProps) {
             ? `${society.name} · ${society.city}, ${society.state}`
             : "Your society at a glance"}
         </Text>
+        {onEnterCommunity ? (
+          <Pressable style={styles.communityBtn} onPress={onEnterCommunity}>
+            <Ionicons name="sparkles" size={17} color="#FFFFFF" />
+            <Text style={styles.communityBtnText}>Community</Text>
+            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+          </Pressable>
+        ) : null}
       </View>
 
       {subscription?.is_trial ? (
@@ -596,6 +611,22 @@ const makeStyles = (theme: ResolvedTheme) =>
     greeting: { marginBottom: 16 },
     title: { fontSize: 22, fontWeight: "700", color: theme.text },
     subtitle: { fontSize: 13, color: theme.textMuted, marginTop: 2 },
+    communityBtn: {
+      marginTop: 12,
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: "#4F46E5",
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 12,
+    },
+    communityBtnText: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: "#FFFFFF",
+    },
     heroCard: {
       flexDirection: "row",
       alignItems: "center",
