@@ -14,6 +14,7 @@
     "@types/three": "^0.174.0",
     "expo": "~58.1.5",
     "expo-asset": "~58.0.21",
+    "expo-blur": "~58.0.7",
     "expo-device": "~58.0.5",
     "expo-file-system": "~58.0.18",
     "expo-gl": "~58.0.4",

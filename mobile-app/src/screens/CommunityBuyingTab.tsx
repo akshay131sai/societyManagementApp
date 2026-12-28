@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { GLASS_TAB_BAR_CLEARANCE } from "../components/GlassTabBar";
 import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import type { MeResponse } from "../types";
@@ -1034,7 +1035,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   createBtnText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
-  content: { padding: 14, paddingBottom: 32, gap: 10 },
+  content: { padding: 14, paddingBottom: GLASS_TAB_BAR_CLEARANCE, gap: 10 },
   card: {
     backgroundColor: THEME.surface,
     borderRadius: 14,

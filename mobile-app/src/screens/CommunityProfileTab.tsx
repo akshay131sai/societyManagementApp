@@ -14,6 +14,7 @@ import {
 
 import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
+import { GLASS_TAB_BAR_CLEARANCE } from "../components/GlassTabBar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import type { MeResponse, Principal } from "../types";
 
@@ -599,7 +600,7 @@ function DetailRow({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: THEME.bg },
-  content: { padding: 16, paddingBottom: 32, gap: 14 },
+  content: { padding: 16, paddingBottom: GLASS_TAB_BAR_CLEARANCE, gap: 14 },
   heroCard: {
     backgroundColor: THEME.surface,
     borderRadius: 18,

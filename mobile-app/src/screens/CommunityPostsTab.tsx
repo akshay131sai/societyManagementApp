@@ -19,6 +19,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
+import { GLASS_TAB_BAR_CLEARANCE } from "../components/GlassTabBar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import type { MeResponse } from "../types";
 import { showConfirm } from "../services/confirm";
@@ -750,7 +751,7 @@ const styles = StyleSheet.create({
   scopeChipActive: { backgroundColor: THEME.primary },
   scopeText: { fontSize: 12, fontWeight: "600", color: THEME.text },
   scopeTextActive: { color: "#FFFFFF" },
-  list: { paddingTop: 10, paddingBottom: 30 },
+  list: { paddingTop: 10, paddingBottom: GLASS_TAB_BAR_CLEARANCE },
   postCard: {
     backgroundColor: THEME.surface,
     borderTopWidth: 1,

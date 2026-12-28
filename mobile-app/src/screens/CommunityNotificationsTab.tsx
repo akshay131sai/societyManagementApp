@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 
+import { GLASS_TAB_BAR_CLEARANCE } from "../components/GlassTabBar";
 import { toastError } from "../services/toast";
 import { ApiError, api } from "../services/api";
 
@@ -182,7 +183,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 14, fontWeight: "800", color: THEME.text },
   markAllText: { fontSize: 12, fontWeight: "700", color: THEME.primary },
-  content: { padding: 14, gap: 10 },
+  content: { padding: 14, paddingBottom: GLASS_TAB_BAR_CLEARANCE, gap: 10 },
   card: {
     flexDirection: "row",
     alignItems: "flex-start",

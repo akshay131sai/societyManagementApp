@@ -1,7 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { BlurTargetView } from "expo-blur";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Modal,
   Pressable,
   RefreshControl,
@@ -10,11 +20,17 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
+import {
+  GLASS_TAB_BAR_CLEARANCE,
+  GlassTabBar,
+  type GlassTabItem,
+} from "../components/GlassTabBar";
 import { CommunityBuyingTab } from "./CommunityBuyingTab";
 import { CommunityEventsTab } from "./CommunityEventsTab";
 import { CommunityFriendsTab } from "./CommunityFriendsTab";
@@ -26,7 +42,7 @@ import {
   CommunityProfileTab,
   type CommunityProfileData,
 } from "./CommunityProfileTab";
-import { ApiError, api } from "../services/api";
+import { ApiError, api, resolveMediaUrl } from "../services/api";
 import type { MeResponse, Principal } from "../types";
 import { showConfirm } from "../services/confirm";
 
@@ -107,16 +123,12 @@ type CommunityTab =
   | "notifications"
   | "profile";
 
-const BOTTOM_TABS: {
-  key: Exclude<CommunityTab, "dashboard" | "events" | "buying" | "services">;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  activeIcon: keyof typeof Ionicons.glyphMap;
-}[] = [
+const BOTTOM_TABS: GlassTabItem<CommunityTab>[] = [
   { key: "feed", label: "Posts", icon: "newspaper-outline", activeIcon: "newspaper" },
   {
     key: "friends",
     label: "Friends Requests",
+    shortLabel: "Friends",
     icon: "people-outline",
     activeIcon: "people",
   },
@@ -129,6 +141,7 @@ const BOTTOM_TABS: {
   {
     key: "notifications",
     label: "Notification",
+    shortLabel: "Alerts",
     icon: "notifications-outline",
     activeIcon: "notifications",
   },
@@ -151,6 +164,21 @@ const SIDEBAR_ITEMS: {
   { key: "profile", label: "Profile", icon: "person-outline" },
 ];
 
+const SIDEBAR_GROUPS: { title: string; keys: CommunityTab[] }[] = [
+  {
+    title: "General",
+    keys: ["dashboard", "feed", "friends", "market", "events"],
+  },
+  {
+    title: "Community",
+    keys: ["buying", "services", "notifications"],
+  },
+  {
+    title: "Account",
+    keys: ["profile"],
+  },
+];
+
 export function CommunityShell({
   me,
   onBackToSociety,
@@ -159,6 +187,69 @@ export function CommunityShell({
 }: CommunityShellProps) {
   const [activeTab, setActiveTab] = useState<CommunityTab>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarProgress] = useState(() => new Animated.Value(0));
+  const sidebarClosingRef = useRef(false);
+  const blurTargetRef = useRef<ComponentRef<typeof View> | null>(null);
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const sidebarWidth = Math.min(320, windowWidth - 64);
+  const handleSelectTab = useCallback((key: CommunityTab) => {
+    setActiveTab(key);
+  }, []);
+
+  const openSidebar = useCallback(() => {
+    sidebarClosingRef.current = false;
+    setSidebarOpen(true);
+  }, []);
+
+  const closeSidebar = useCallback(
+    (after?: () => void) => {
+      if (sidebarClosingRef.current) return;
+      sidebarClosingRef.current = true;
+      Animated.timing(sidebarProgress, {
+        toValue: 0,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
+        sidebarClosingRef.current = false;
+        setSidebarOpen(false);
+        after?.();
+      });
+    },
+    [sidebarProgress],
+  );
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    Animated.spring(sidebarProgress, {
+      toValue: 1,
+      stiffness: 260,
+      damping: 26,
+      mass: 0.9,
+      useNativeDriver: true,
+    }).start();
+  }, [sidebarOpen, sidebarProgress]);
+
+  const sidebarBackdropOpacity = useMemo(
+    () =>
+      sidebarProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 1],
+        extrapolate: "clamp",
+      }),
+    [sidebarProgress],
+  );
+
+  const sidebarTranslateX = useMemo(
+    () =>
+      sidebarProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [-(sidebarWidth + 24), 0],
+        extrapolate: "clamp",
+      }),
+    [sidebarProgress, sidebarWidth],
+  );
 
   const [profile, setProfile] = useState<CommunityProfileData | null>(null);
   const [groups, setGroups] = useState<GroupSummary[]>([]);
@@ -365,12 +456,12 @@ export function CommunityShell({
   const activeMeta = SIDEBAR_ITEMS.find((i) => i.key === activeTab) ?? SIDEBAR_ITEMS[0];
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+    <SafeAreaView style={styles.safe} edges={["top"]}>
       {/* Community Header */}
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <Pressable
-            onPress={() => setSidebarOpen(true)}
+            onPress={openSidebar}
             hitSlop={8}
             style={styles.menuBtn}
             accessibilityLabel="Open Community sidebar"
@@ -399,7 +490,9 @@ export function CommunityShell({
         ) : null}
       </View>
 
-      {activeTab === "dashboard" ? (
+      <View style={styles.body}>
+        <BlurTargetView ref={blurTargetRef} style={styles.body}>
+          {activeTab === "dashboard" ? (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.content}
@@ -572,119 +665,173 @@ export function CommunityShell({
           </Text>
         </View>
       )}
+        </BlurTargetView>
 
-      {/* Bottom Navigation (icons only: Feed → Friends Requests → Market → Notification → Profile) */}
-      <View style={styles.bottomNav}>
-        {BOTTOM_TABS.map((t) => {
-          const isActive = activeTab === t.key;
-          return (
-            <Pressable
-              key={t.key}
-              onPress={() => setActiveTab(t.key)}
-              style={styles.bottomTab}
-              accessibilityLabel={t.label}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isActive }}
-            >
-              <View style={[styles.bottomIconWrap, isActive && styles.bottomIconWrapActive]}>
-                <Ionicons
-                  name={isActive ? t.activeIcon : t.icon}
-                  size={23}
-                  color={isActive ? COMMUNITY_THEME.primary : COMMUNITY_THEME.textMuted}
-                />
-              </View>
-              {isActive ? <View style={styles.bottomActiveDot} /> : null}
-            </Pressable>
-          );
-        })}
+        <GlassTabBar
+          tabs={BOTTOM_TABS}
+          activeKey={activeTab}
+          onSelect={handleSelectTab}
+          blurTarget={blurTargetRef}
+        />
       </View>
 
       {/* Sidebar Drawer Modal */}
       <Modal
         visible={sidebarOpen}
-        animationType="fade"
+        animationType="none"
         transparent
-        onRequestClose={() => setSidebarOpen(false)}
+        onRequestClose={() => closeSidebar()}
       >
         <View style={styles.sidebarOverlay}>
-          <SafeAreaView style={styles.sidebarPanel} edges={["top", "bottom"]}>
-            <View style={styles.sidebarHeader}>
-              <View style={styles.brandBadge}>
-                <Ionicons name="sparkles" size={18} color="#FFFFFF" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.sidebarBrand}>Community</Text>
-                <Text style={styles.sidebarUser} numberOfLines={1}>
-                  {me.principal.display_name || me.principal.email}
-                </Text>
-              </View>
-              <Pressable onPress={() => setSidebarOpen(false)} hitSlop={8}>
-                <Ionicons name="close" size={22} color={COMMUNITY_THEME.textMuted} />
-              </Pressable>
-            </View>
-
-            <View style={styles.sidebarList}>
-              {SIDEBAR_ITEMS.map((item) => {
-                const isActive = activeTab === item.key;
-                return (
-                  <Pressable
-                    key={item.key}
-                    style={[
-                      styles.sidebarItem,
-                      isActive && styles.sidebarItemActive,
-                    ]}
-                    onPress={() => {
-                      setActiveTab(item.key);
-                      setSidebarOpen(false);
-                    }}
-                  >
-                    <Ionicons
-                      name={item.icon}
-                      size={20}
-                      color={isActive ? COMMUNITY_THEME.primary : COMMUNITY_THEME.textMuted}
-                    />
-                    <Text
-                      style={[
-                        styles.sidebarItemText,
-                        isActive && styles.sidebarItemTextActive,
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.sidebarFooter}>
-              <Pressable
-                style={styles.switchBackBtn}
-                onPress={() => {
-                  setSidebarOpen(false);
-                  onBackToSociety();
-                }}
-              >
-                <Ionicons name="business-outline" size={16} color={COMMUNITY_THEME.primary} />
-                <Text style={styles.switchBackText}>Society Team Management App</Text>
-              </Pressable>
-              {onSignOut ? (
-                <Pressable
-                  style={styles.communitySignOutBtn}
-                  onPress={() => {
-                    setSidebarOpen(false);
-                    onSignOut();
-                  }}
-                >
-                  <Ionicons name="log-out-outline" size={19} color={COMMUNITY_THEME.danger} />
-                  <Text style={styles.communitySignOutText}>Log Out</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </SafeAreaView>
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.sidebarDim, { opacity: sidebarBackdropOpacity }]}
+          />
           <Pressable
             style={styles.sidebarBackdrop}
-            onPress={() => setSidebarOpen(false)}
+            onPress={() => closeSidebar()}
+            accessibilityRole="button"
+            accessibilityLabel="Close Community sidebar"
           />
+          <Animated.View
+            style={[
+              styles.sidebarPanelWrap,
+              {
+                width: sidebarWidth,
+                top: insets.top + 10,
+                bottom: insets.bottom + 10,
+                transform: [{ translateX: sidebarTranslateX }],
+              },
+            ]}
+          >
+            <View style={styles.sidebarCard}>
+              <View style={styles.sidebarHero}>
+                <View pointerEvents="none" style={styles.sidebarHeroOrbLarge} />
+                <View pointerEvents="none" style={styles.sidebarHeroOrbSmall} />
+
+                <View style={styles.sidebarHeroTop}>
+                  <View style={styles.sidebarBrandPill}>
+                    <Ionicons name="sparkles" size={13} color="#FFFFFF" />
+                    <Text style={styles.sidebarBrandText}>Community</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => closeSidebar()}
+                    hitSlop={8}
+                    style={styles.sidebarCloseBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close Community sidebar"
+                  >
+                    <Ionicons name="close" size={18} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+
+                <View style={styles.sidebarProfile}>
+                  <View style={styles.sidebarAvatarRing}>
+                    <Avatar
+                      name={me.principal.display_name || me.principal.email}
+                      imageUrl={resolveMediaUrl(me.principal.avatar_url)}
+                      size={56}
+                    />
+                  </View>
+                  <Text style={styles.sidebarProfileName} numberOfLines={1}>
+                    {me.principal.display_name || me.principal.email}
+                  </Text>
+                  <Text style={styles.sidebarProfileMeta} numberOfLines={1}>
+                    {isAdmin ? "Society Admin" : "Community Member"} ·{" "}
+                    {me.society?.name ?? "Society"}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.sidebarBody}>
+                <ScrollView
+                  style={styles.sidebarScroll}
+                  contentContainerStyle={styles.sidebarScrollContent}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {SIDEBAR_GROUPS.map((group) => (
+                    <View key={group.title} style={styles.sidebarSection}>
+                      <Text style={styles.sidebarSectionTitle}>{group.title}</Text>
+                      <View style={styles.sidebarList}>
+                        {group.keys.map((key) => {
+                          const item = SIDEBAR_ITEMS.find((i) => i.key === key);
+                          if (!item) return null;
+                          const isActive = activeTab === item.key;
+                          return (
+                            <Pressable
+                              key={item.key}
+                              style={({ pressed }) => [
+                                styles.sidebarItem,
+                                isActive && styles.sidebarItemActive,
+                                pressed && styles.sidebarItemPressed,
+                              ]}
+                              onPress={() => {
+                                setActiveTab(item.key);
+                                closeSidebar();
+                              }}
+                            >
+                              <Ionicons
+                                name={item.icon}
+                                size={19}
+                                color={isActive ? COMMUNITY_THEME.primary : "#8A8FA3"}
+                              />
+                              <Text
+                                style={[
+                                  styles.sidebarItemText,
+                                  isActive && styles.sidebarItemTextActive,
+                                ]}
+                              >
+                                {item.label}
+                              </Text>
+                              {isActive ? <View style={styles.sidebarActiveDot} /> : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+
+                <View style={styles.sidebarFooter}>
+                  {onSignOut ? (
+                    <>
+                      <View style={styles.sidebarDivider} />
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.sidebarSignOutRow,
+                          pressed && styles.sidebarItemPressed,
+                        ]}
+                        onPress={() => closeSidebar(onSignOut)}
+                      >
+                        <Ionicons
+                          name="log-out-outline"
+                          size={19}
+                          color={COMMUNITY_THEME.danger}
+                        />
+                        <Text style={styles.sidebarSignOutText}>Log Out</Text>
+                      </Pressable>
+                    </>
+                  ) : null}
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.sidebarSocietyBtn,
+                      pressed && styles.sidebarItemPressed,
+                    ]}
+                    onPress={() => closeSidebar(onBackToSociety)}
+                  >
+                    <Ionicons
+                      name="business-outline"
+                      size={16}
+                      color={COMMUNITY_THEME.primary}
+                    />
+                    <Text style={styles.sidebarSocietyText}>
+                      Society Team Management App
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </Animated.View>
         </View>
       </Modal>
 
@@ -1034,85 +1181,167 @@ const styles = StyleSheet.create({
     color: COMMUNITY_THEME.textMuted,
     textAlign: "center",
   },
-  bottomNav: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: COMMUNITY_THEME.surface,
-    borderTopWidth: 1,
-    borderTopColor: COMMUNITY_THEME.border,
-    paddingVertical: 8,
-    paddingHorizontal: 6,
-  },
-  bottomTab: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 3,
-  },
-  bottomIconWrap: {
-    width: 44,
-    height: 34,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  bottomIconWrapActive: {
-    backgroundColor: COMMUNITY_THEME.primarySubtle,
-  },
-  bottomActiveDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: COMMUNITY_THEME.primary,
-  },
+  body: { flex: 1 },
   sidebarOverlay: {
     flex: 1,
-    flexDirection: "row",
-    backgroundColor: "rgba(30,27,75,0.42)",
   },
-  sidebarPanel: {
-    width: 280,
-    backgroundColor: COMMUNITY_THEME.surface,
-    justifyContent: "space-between",
+  sidebarDim: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: "rgba(30,27,75,0.48)",
   },
   sidebarBackdrop: {
-    flex: 1,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
-  sidebarHeader: {
+  sidebarPanelWrap: {
+    position: "absolute",
+    left: 12,
+    borderRadius: 28,
+    backgroundColor: COMMUNITY_THEME.surface,
+    shadowColor: "#1E1B4B",
+    shadowOpacity: 0.28,
+    shadowRadius: 24,
+    shadowOffset: { width: 8, height: 0 },
+    elevation: 22,
+    zIndex: 2,
+  },
+  sidebarCard: {
+    flex: 1,
+    borderRadius: 28,
+    overflow: "hidden",
+    backgroundColor: COMMUNITY_THEME.surface,
+  },
+  sidebarHero: {
+    backgroundColor: COMMUNITY_THEME.primary,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 28,
+    overflow: "hidden",
+  },
+  sidebarHeroOrbLarge: {
+    position: "absolute",
+    top: -50,
+    right: -40,
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    backgroundColor: "rgba(255,255,255,0.09)",
+  },
+  sidebarHeroOrbSmall: {
+    position: "absolute",
+    left: -30,
+    bottom: -40,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: "rgba(236,72,153,0.22)",
+  },
+  sidebarHeroTop: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: COMMUNITY_THEME.border,
+    justifyContent: "space-between",
   },
-  sidebarBrand: {
-    fontSize: 17,
+  sidebarBrandPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.16)",
+  },
+  sidebarBrandText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    letterSpacing: 0.2,
+  },
+  sidebarCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.16)",
+  },
+  sidebarProfile: {
+    alignItems: "center",
+    marginTop: 4,
+    paddingHorizontal: 10,
+  },
+  sidebarAvatarRing: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+  },
+  sidebarProfileName: {
+    marginTop: 8,
+    fontSize: 16,
     fontWeight: "800",
-    color: COMMUNITY_THEME.text,
+    color: "#FFFFFF",
+    textAlign: "center",
   },
-  sidebarUser: {
-    fontSize: 12,
-    color: COMMUNITY_THEME.textMuted,
-    marginTop: 1,
+  sidebarProfileMeta: {
+    marginTop: 2,
+    fontSize: 11.5,
+    fontWeight: "500",
+    color: "rgba(255,255,255,0.82)",
+    textAlign: "center",
+  },
+  sidebarBody: {
+    flex: 1,
+    marginTop: -22,
+    paddingTop: 4,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    overflow: "hidden",
+    backgroundColor: COMMUNITY_THEME.surface,
+  },
+  sidebarScroll: {
+    flex: 1,
+  },
+  sidebarScrollContent: {
+    paddingTop: 2,
+    paddingBottom: 8,
+  },
+  sidebarSection: {
+    paddingTop: 4,
+  },
+  sidebarSectionTitle: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#8A8FA3",
+    letterSpacing: 0.4,
+    paddingHorizontal: 22,
+    marginBottom: 2,
   },
   sidebarList: {
-    flex: 1,
     paddingHorizontal: 10,
-    paddingTop: 12,
-    gap: 4,
+    gap: 2,
   },
   sidebarItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+    height: 40,
     paddingHorizontal: 12,
-    paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 13,
   },
   sidebarItemActive: {
     backgroundColor: COMMUNITY_THEME.primarySubtle,
+  },
+  sidebarItemPressed: {
+    opacity: 0.6,
   },
   sidebarItemText: {
     fontSize: 14,
@@ -1123,28 +1352,55 @@ const styles = StyleSheet.create({
     color: COMMUNITY_THEME.primary,
     fontWeight: "700",
   },
-  sidebarFooter: {
-    padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: COMMUNITY_THEME.border,
-    gap: 10,
+  sidebarActiveDot: {
+    marginLeft: "auto",
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COMMUNITY_THEME.primary,
   },
-  communitySignOutBtn: {
+  sidebarFooter: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    backgroundColor: COMMUNITY_THEME.surface,
+  },
+  sidebarDivider: {
+    height: 1,
+    backgroundColor: "#ECEEF5",
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  sidebarSignOutRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    height: 42,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+  },
+  sidebarSignOutText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: COMMUNITY_THEME.danger,
+  },
+  sidebarSocietyBtn: {
+    marginTop: 8,
+    height: 44,
+    borderRadius: 22,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: COMMUNITY_THEME.dangerSubtle,
-    borderRadius: 10,
-    paddingVertical: 10,
     paddingHorizontal: 12,
+    backgroundColor: COMMUNITY_THEME.primarySubtle,
     borderWidth: 1,
-    borderColor: "#FECACA",
+    borderColor: "#DDE3FF",
   },
-  communitySignOutText: {
-    fontSize: 13,
+  sidebarSocietyText: {
+    fontSize: 12.5,
     fontWeight: "700",
-    color: COMMUNITY_THEME.danger,
+    color: COMMUNITY_THEME.primary,
   },
   brandTitle: { fontSize: 19, fontWeight: "800", color: COMMUNITY_THEME.text },
   brandSub: { fontSize: 12, color: COMMUNITY_THEME.textMuted, marginTop: 1 },
@@ -1166,7 +1422,7 @@ const styles = StyleSheet.create({
     color: COMMUNITY_THEME.primary,
   },
   scroll: { flex: 1 },
-  content: { padding: 16, paddingBottom: 32, gap: 14 },
+  content: { padding: 16, paddingBottom: GLASS_TAB_BAR_CLEARANCE, gap: 14 },
   heroCard: {
     backgroundColor: COMMUNITY_THEME.primary,
     borderRadius: 18,

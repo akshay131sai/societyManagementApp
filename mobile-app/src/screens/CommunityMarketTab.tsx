@@ -17,6 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { toastError, toastSuccess, toastWarning } from "../services/toast";
 import { Avatar } from "../components/Avatar";
+import { GLASS_TAB_BAR_CLEARANCE } from "../components/GlassTabBar";
 import { ApiError, api, apiUpload, resolveMediaUrl } from "../services/api";
 import { showConfirm } from "../services/confirm";
 
@@ -633,7 +634,7 @@ const styles = StyleSheet.create({
   catChipActive: { backgroundColor: THEME.primary },
   catText: { fontSize: 12, fontWeight: "600", color: THEME.text },
   catTextActive: { color: "#FFFFFF" },
-  content: { padding: 12, paddingBottom: 32 },
+  content: { padding: 12, paddingBottom: GLASS_TAB_BAR_CLEARANCE },
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",

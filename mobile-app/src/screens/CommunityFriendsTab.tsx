@@ -15,6 +15,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { toastError } from "../services/toast";
 import { Avatar } from "../components/Avatar";
+import { GLASS_TAB_BAR_CLEARANCE } from "../components/GlassTabBar";
 import { ApiError, api, resolveMediaUrl } from "../services/api";
 import { showConfirm } from "../services/confirm";
 
@@ -655,7 +656,7 @@ const styles = StyleSheet.create({
     height: 40,
   },
   searchInput: { flex: 1, fontSize: 13, color: THEME.text },
-  content: { padding: 14, paddingBottom: 32 },
+  content: { padding: 14, paddingBottom: GLASS_TAB_BAR_CLEARANCE },
   sectionTitle: {
     fontSize: 14,
     fontWeight: "800",
