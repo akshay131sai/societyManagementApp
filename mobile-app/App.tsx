@@ -3,6 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   createDrawerNavigator,
   type DrawerContentComponentProps,
+  type DrawerNavigationOptions,
 } from "@react-navigation/drawer";
 import {
   createNavigationContainerRef,
@@ -13,7 +14,7 @@ import {
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
 import { Root as PopupConfirmRoot } from "@sekizlipenguen/react-native-popup-confirm-toast";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -239,11 +240,28 @@ function groupNavItems(navItems: NavItem[]): { title: string; items: NavItem[] }
   return groups;
 }
 
+// The drawer pan gesture wraps the whole sidebar (including the menu ScrollView).
+// Require a deliberate horizontal swipe before it activates and let vertical
+// movement fail it quickly, so a thumb scroll with a slight sideways drift is
+// never hijacked by the drawer (which cancels the scroll and snaps the drawer).
+type DrawerPanGesture = Parameters<
+  NonNullable<DrawerNavigationOptions["configureGestureHandler"]>
+>[0];
+
+const DRAWER_SWIPE_ACTIVATE_X = 24;
+const DRAWER_SWIPE_FAIL_Y = 14;
+
+const configureDrawerGesture = (gesture: DrawerPanGesture) =>
+  gesture
+    .activeOffsetX([-DRAWER_SWIPE_ACTIVATE_X, DRAWER_SWIPE_ACTIVATE_X])
+    .failOffsetY([-DRAWER_SWIPE_FAIL_Y, DRAWER_SWIPE_FAIL_Y]);
+
 interface CustomDrawerProps extends DrawerContentComponentProps {
   me: MeResponse;
   navItems: NavItem[];
   onSignOut: () => void;
   onEnterCommunity: () => void;
+  scrollOffsetRef: React.MutableRefObject<number>;
 }
 
 function CustomDrawerContent({
@@ -253,9 +271,14 @@ function CustomDrawerContent({
   navItems,
   onSignOut,
   onEnterCommunity,
+  scrollOffsetRef,
 }: CustomDrawerProps) {
   const { theme } = useAppTheme();
   const insets = useSafeAreaInsets();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const layoutReadyRef = useRef(false);
+  const contentReadyRef = useRef(false);
+  const restoredScrollRef = useRef(false);
   const activeRouteName = state.routes[state.index]?.name;
   const primaryRole = me.principal.roles[0] ? formatRole(me.principal.roles[0]) : "Member";
   const isFlatScoped =
@@ -268,14 +291,19 @@ function CustomDrawerContent({
   const sidebarIsDark = theme.sidebarForeground === "#FFFFFF";
   const softOverlay = sidebarIsDark ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.06)";
 
+  const restoreDrawerScroll = () => {
+    if (restoredScrollRef.current || !layoutReadyRef.current || !contentReadyRef.current) {
+      return;
+    }
+    restoredScrollRef.current = true;
+    const y = scrollOffsetRef.current;
+    if (y > 0) {
+      scrollViewRef.current?.scrollTo({ x: 0, y, animated: false });
+    }
+  };
+
   return (
-    <View
-      pointerEvents="box-none"
-      style={[
-        styles.drawerRoot,
-        { paddingTop: insets.top + 10, paddingBottom: insets.bottom + 10 },
-      ]}
-    >
+    <View pointerEvents="box-none" style={styles.drawerRoot}>
       <View
         style={[
           styles.drawerCardWrap,
@@ -283,7 +311,12 @@ function CustomDrawerContent({
         ]}
       >
         <View style={[styles.drawerCard, { backgroundColor: theme.surface }]}>
-          <View style={[styles.drawerHero, { backgroundColor: theme.sidebar }]}>
+          <View
+            style={[
+              styles.drawerHero,
+              { backgroundColor: theme.sidebar, paddingTop: insets.top + 12 },
+            ]}
+          >
             <View
               pointerEvents="none"
               style={[
@@ -361,9 +394,27 @@ function CustomDrawerContent({
 
           <View style={[styles.drawerBody, { backgroundColor: theme.surface }]}>
             <ScrollView
+              ref={scrollViewRef}
               style={styles.drawerScroll}
               contentContainerStyle={styles.drawerScrollContent}
               showsVerticalScrollIndicator={false}
+              bounces={false}
+              alwaysBounceVertical={false}
+              overScrollMode="never"
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onLayout={() => {
+                layoutReadyRef.current = true;
+                restoreDrawerScroll();
+              }}
+              onContentSizeChange={() => {
+                contentReadyRef.current = true;
+                restoreDrawerScroll();
+              }}
+              onScroll={(event) => {
+                scrollOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y);
+              }}
             >
               {groups.map((group) => (
                 <View key={group.title} style={styles.drawerSection}>
@@ -414,7 +465,12 @@ function CustomDrawerContent({
               ))}
             </ScrollView>
 
-            <View style={[styles.drawerFooter, { backgroundColor: theme.surface }]}>
+            <View
+              style={[
+                styles.drawerFooter,
+                { backgroundColor: theme.surface, paddingBottom: insets.bottom + 12 },
+              ]}
+            >
               <View style={[styles.drawerDivider, { backgroundColor: theme.border }]} />
               <Pressable
                 style={({ pressed }) => [
@@ -476,6 +532,7 @@ function AuthenticatedDrawer({
   const { width: windowWidth } = useWindowDimensions();
   const drawerPanelWidth = Math.min(320, windowWidth - 64) + 32;
   const navigationRef = useMemo(() => createNavigationContainerRef<Record<string, undefined>>(), []);
+  const drawerScrollOffsetRef = useRef(0);
   const navItems = useMemo(() => {
     const raw = me.navigation && me.navigation.length > 0 ? me.navigation : FALLBACK_NAV;
     const seen = new Set<string>();
@@ -502,6 +559,19 @@ function AuthenticatedDrawer({
     }
     return list;
   }, [me.navigation, me.principal]);
+  const renderDrawerContent = useCallback(
+    (props: DrawerContentComponentProps) => (
+      <CustomDrawerContent
+        {...props}
+        me={me}
+        navItems={navItems}
+        onSignOut={onSignOut}
+        onEnterCommunity={onEnterCommunity}
+        scrollOffsetRef={drawerScrollOffsetRef}
+      />
+    ),
+    [me, navItems, onSignOut, onEnterCommunity],
+  );
 
   const initialRoute = navItems.some((i) => i.key === "dashboard")
     ? "dashboard"
@@ -567,6 +637,7 @@ function AuthenticatedDrawer({
             borderBottomRightRadius: 0,
           },
           overlayColor: "rgba(30,27,75,0.48)",
+          configureGestureHandler: configureDrawerGesture,
           headerRight: () => {
             const isFlatScoped =
               !me.principal.permissions.includes("resident.manage") &&
@@ -602,15 +673,7 @@ function AuthenticatedDrawer({
             );
           },
         })}
-        drawerContent={(props) => (
-          <CustomDrawerContent
-            {...props}
-            me={me}
-            navItems={navItems}
-            onSignOut={onSignOut}
-            onEnterCommunity={onEnterCommunity}
-          />
-        )}
+        drawerContent={renderDrawerContent}
       >
         {navItems.map((item) => (
           <Drawer.Screen
